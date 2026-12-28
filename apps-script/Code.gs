@@ -16,7 +16,8 @@ const MAX_TESTS = 200;      // тестов на человека
 const MAX_REG_DAY = 300;    // регистраций в день на весь сайт
 const AI_USER_DAY = 40;     // генераций в день на человека
 const AI_ALL_DAY = 300;     // генераций в день на весь сайт
-const AI_MODELS = ['gemma-4-26b-a4b-it', 'gemma-4-31b-it']; // вторая берётся, если первая занята
+// Порядок попыток. Gemma 4 всегда первая; Flash-Lite отвечает, когда Gemma перегружена у Google
+const AI_MODELS = ['gemma-4-26b-a4b-it', 'gemini-3.5-flash-lite', 'gemma-4-31b-it'];
 const SAMPLE = /^S-\d{1,2}$/;  // готовые игры лежат на самом сайте, не в таблице
 const TOKEN_DAYS = 30;
 const MODES = ['quiz', 'pairs', 'race'];
@@ -488,7 +489,7 @@ function checkAi() {
 function askGemma_(key, system, prompt) {
   let code = 'ai_error';
   const from = Date.now();
-  // До трёх кругов по обеим моделям: перегрузка у Google обычно проходит за секунды
+  // До трёх кругов по списку моделей: перегрузка у Google обычно проходит за секунды
   for (let i = 0; i < AI_MODELS.length * 3 && Date.now() - from < 90000; i++) {
     if (i && i % AI_MODELS.length === 0) Utilities.sleep(4000 * i / AI_MODELS.length);
     const model = AI_MODELS[i % AI_MODELS.length];
@@ -507,10 +508,12 @@ function askGemma_(key, system, prompt) {
     if (status === 200) {
       try {
         const parts = JSON.parse(body).candidates[0].content.parts.filter(function (p) { return !p.thought; });
-        return parseAi_(parts.map(function (p) { return p.text || ''; }).join(''));
+        const out = parseAi_(parts.map(function (p) { return p.text || ''; }).join(''));
+        console.log('Ответила ' + model);
+        return out;
       } catch (err) { console.warn(model + ': ответ не разобран, ' + body.length + ' знаков'); code = 'ai_error'; continue; }
     }
-    console.warn(model + ' ' + status + ': ' + body.slice(0, 300));
+    console.warn(model + ' ' + status + ': ' + (status === 503 ? 'перегружена' : body.slice(0, 300)));
     if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(body)) fail_('ai_key');
     code = status === 429 ? 'ai_limit' : status >= 500 ? 'ai_busy' : 'ai_error';
   }
