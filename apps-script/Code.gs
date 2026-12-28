@@ -410,31 +410,91 @@ function saveRows_() {
       games: Number(r[5]) || 0, state: r[6], updated: r[7] };
   });
 }
+/** Разные версии клиента могут присылать старые сохранения без streak, names или matches. */
+function progress_(value, mode) {
+  const v = value, int = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
+  const subset = (arr, ids) => Array.isArray(arr) && new Set(arr).size === arr.length && arr.every(i => ids.has(i));
+  if (!v || typeof v.v !== 'string' || !v.v || v.v.length > 80 || !Array.isArray(v.order)) return null;
+  const n = v.order.length;
+  if (!n || n > 300 || new Set(v.order).size !== n || !v.order.every(i => int(i, n - 1))) return null;
+  const data = { v: v.v, order: v.order };
+  if (mode === 'quiz') {
+    if (!int(v.i,n) || !int(v.score,1000*v.i) || ![0,10,20,40].includes(v.sec) ||
+        !subset(v.bad, new Set(v.order.slice(0,v.i)))) return null;
+    const streak = v.streak === undefined ? 0 : v.streak;
+    const peak = v.peak === undefined ? streak : v.peak;
+    if (!int(peak,v.i) || !int(streak,peak)) return null;
+    return Object.assign(data, { i:v.i, sec:v.sec, bad:v.bad, score:v.score, streak:streak, peak:peak });
+  }
+  if (mode === 'race') {
+    if (!Array.isArray(v.pos)) return null;
+    const count = v.pos.length;
+    if (count < 2 || count > 4 || count*2 > n || !int(v.i, n - n%count) ||
+        v.goal !== Math.max(2, Math.min(10,Math.ceil(n/count*.7))) ||
+        !v.pos.every((p,k)=>int(p,Math.min(v.goal,Math.ceil((v.i-k)/count))))) return null;
+    if (v.names !== undefined) {
+      if (!Array.isArray(v.names) || v.names.length !== count || v.names.some(s=>typeof s !== 'string')) return null;
+      data.names = v.names.map(s=>text_(s,24));
+    }
+    return Object.assign(data, { i:v.i, goal:v.goal, pos:v.pos });
+  }
+  if (mode !== 'pairs' || n < 2 || !int(v.bad, 1000000) || !int(v.r,Math.ceil(n/6))) return null;
+  data.r = v.r; data.bad = v.bad;
+  if (v.left === undefined && v.right === undefined && v.matches === undefined) return data;
+  // Когда остаётся одна пара, она переходит в последний раунд вместе с соседней.
+  const from = v.r*6, to = Math.min(n,from+6);
+  const ids = new Set(v.order.slice(n-from===1 ? from-1 : from, n-to===1 ? to-1 : to));
+  if (!ids.size || ![v.left,v.right].every(a=>subset(a,ids) && a.length===ids.size)) return null;
+  if (!Array.isArray(v.matches) || v.matches.length > ids.size ||
+      !v.matches.every(m=>Array.isArray(m) && m.length===2) ||
+      ![0,1].every(k=>subset(v.matches.map(m=>m[k]),ids))) return null;
+  return Object.assign(data,{ left:v.left, right:v.right, matches:v.matches });
+}
+
+function readProgress_(row) {
+  if (!row.state) return null;
+  try { return progress_(JSON.parse(row.state), row.mode); }
+  catch (e) { return null; }
+}
+
 function saves_(q, u) {
-  const names = names_(), seen = {};
+  const names = names_(), seen = Object.create(null);
   metas_().forEach(function (t) { if (t.public === 'yes' || t.owner === u.id) seen[t.id] = card_(t, names); });
-  return { saves: saveRows_().filter(function (s) { return s.user === u.id && (seen[s.test] || SAMPLE.test(s.test)); })
-    .sort(function (a, b) { return a.updated < b.updated ? 1 : -1; })
+  return { saves: saveRows_().filter(function (s) {
+      return s.user === u.id && MODES.includes(s.mode) && (seen[s.test] || SAMPLE.test(s.test));
+    }).sort(function (a, b) { return a.updated < b.updated ? 1 : -1; })
     .map(function (s) {
+      const state = readProgress_(s);
       return { card: seen[s.test] || null, test: s.test, mode: s.mode, best: s.best, last: s.last, games: s.games,
-        state: s.state ? JSON.parse(s.state) : null, updated: s.updated };
+        state: state, invalid: !!s.state && !state, updated: s.updated };
     }) };
 }
+
 function putSave_(q, u) {
-  if (MODES.indexOf(q.mode) < 0) fail_('bad_request');
-  const state = q.state && typeof q.state === 'object' ? JSON.stringify(q.state) : '';
-  if (state.length > 20000) fail_('too_big');
-  const score = Math.max(0, Math.min(1e6, Math.round(Number(q.score)) || 0));
+  if (!MODES.includes(q.mode) || typeof q.test !== 'string') fail_('bad_request');
+  const done = q.state === undefined;
+  if (done ? q.score === undefined : q.score !== undefined) fail_('bad_request');
+  if (!done && JSON.stringify(q.state).length > 20000) fail_('too_big');
+  const value = done ? null : progress_(q.state, q.mode);
+  if (!done && !value) fail_('bad_request');
+  const state = done ? '' : JSON.stringify(value);
+  const score = done ? q.score : 0;
+  if (!Number.isInteger(score) || score < 0 || score > 1000000) fail_('bad_request');
   return locked_(function () {
-    if (!SAMPLE.test(q.test) && !metas_().some(function (t) { return t.id === q.test && (t.public === 'yes' || t.owner === u.id); })) fail_('not_found');
-    const s = saveRows_().filter(function (x) { return x.user === u.id && x.test === q.test && x.mode === q.mode; })[0];
-    const done = !state;
-    const best = Math.max(s ? s.best : 0, done ? score : 0);
+    if (!SAMPLE.test(q.test)) {
+      const test = metas_().find(t=>t.id === q.test && (t.public === 'yes' || t.owner === u.id));
+      if (!test) fail_('not_found');
+      const version = done ? q.version : value.v;
+      if (version && version !== test.updated) fail_('changed');
+    }
+    const s = saveRows_().find(x=>x.user===u.id && x.test===q.test && x.mode===q.mode);
+    const before = s ? s.best : 0, best = Math.max(before, score);
+    const games = (s ? s.games : 0) + (done ? 1 : 0);
     const row = [u.id, q.test, q.mode, String(best), String(done ? score : (s ? s.last : 0)),
-      String((s ? s.games : 0) + (done ? 1 : 0)), state, new Date().toISOString()];
+      String(games), state, new Date().toISOString()];
     if (s) sheet_('saves').getRange(s.row, 1, 1, row.length).setValues([row]);
     else append_('saves', row);
-    return { best: best };
+    return { best:best, record:done && games>1 && score>before, games:games };
   });
 }
 function deleteSave_(q, u) {

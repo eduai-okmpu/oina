@@ -199,21 +199,31 @@ const modes = ['quiz','pairs','race'];
 function quickPlay(m, tests) {
   const choices = tests.filter(c=>c.questions >= (m==='race'?4:m==='pairs'?2:1));
   const topic = h('select',{},choices.map(c=>h('option',{value:c.id},c.title+(c.grade?' · '+t('gr',c.grade):''))));
+  const raceSettings=()=>settings('race',Math.floor(choices[topic.selectedIndex].questions/2));
+  if(m==='race')topic.onchange=()=>dialog.querySelector('.race-settings').replaceWith(raceSettings());
   const dialog = h('dialog',{cls:'quick mode-'+m,'aria-labelledby':'modeTitle',onclose:()=>dialog.remove()},
     h('button',{cls:'close',type:'button','aria-label':t('close'),onclick:()=>dialog.close()},icon('close')),
     modeArt(m),h('h2',{id:'modeTitle'},t(m)),h('p',{},t(m+'P')),h('label',{},t('topic'),topic),
-    m==='quiz'?settings('quiz'):m==='race'?settings('race'):null,
+    m==='quiz'?settings('quiz'):m==='race'?raceSettings():null,
     btn([icon('play',16),t('start')],()=>{dialog.close();go('play/'+topic.value+'/'+m);}));
   document.body.append(dialog);
   dialog.showModal();
   topic.focus();
 }
-function settings(mode) {
+const teamNames=['','','',''];
+function settings(mode,limit=4) {
   const quiz = mode==='quiz';
-  const values = quiz ? ['10','20','40','0'] : ['2','3','4'];
-  const select = h('select',{onchange:()=>opts[mode]=select.value}, values.map(v=>h('option',{value:v,selected:v===opts[mode]},
+  const values = quiz ? ['10','20','40','0'] : ['2','3','4'].filter(v=>Number(v)<=limit);
+  const select = h('select',{onchange:()=>opts[mode]=select.value}, values.map(v=>h('option',{value:v,selected:v===(values.includes(opts[mode])?opts[mode]:values.at(-1))},
     quiz?(v==='0'?t('noTime'):t('sec',v)):v)));
-  return h('label',{},t(quiz?'time':'teams'),select);
+  if(quiz)return h('label',{},t('time'),select);
+  const names=h('div',{cls:'team-names'});
+  const render=()=>names.replaceChildren(...Array.from({length:Number(select.value)},(_,i)=>
+    h('input',{maxlength:24,placeholder:t('team',i+1),'aria-label':t('team',i+1),value:teamNames[i],
+      oninput:e=>teamNames[i]=e.target.value.trim()})));
+  select.addEventListener('change',render);render();
+  return h('div',{cls:'race-settings'},h('label',{},t('teams'),select),
+    h('details',{},h('summary',{},t('teamNames')),names));
 }
 /* Үш сұрақтан тұратын қысқа ойын. Нәтиже аккаунтқа жазылмайды. */
 function sampler() {
@@ -424,7 +434,7 @@ async function savesPage(show) {
   const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves'))),
     saves.length ? saves.map(x => h('div', { cls: 'sv' }, h('div', { cls: 'plank' }, cover(x.card.subject, x.card.id)),
       h('div', {}, h('h3', {}, rich(x.card.title)), h('p', {}, t(x.mode) + ' ', x.state && h('span', { cls: 'tag on' }, t('unfinished'))),
-        x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
+        x.invalid && h('p',{cls:'err'},t('invalidSave')), x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
       h('div', { cls: 'row' }, x.state ? link(t('cont'), `play/${x.card.id}/${x.mode}/go`, 'sm') : link(t('again'), 'test/' + x.card.id, 'line sm'),
         delBtn(async () => { await api('deleteSave', { test: x.card.id, mode: x.mode }); saves.splice(saves.indexOf(x), 1); toast(t('deleted')); draw(); }))))
       : h('div', { cls: 'empty' }, h('p', {}, t('noSaves')), link(t('toCatalog'), 'catalog'))));
@@ -454,7 +464,7 @@ async function testPage(show, id) {
     h('div', { cls: 'modes' },
       mode('quiz', n >= 1, t('fewQ', 1), settings('quiz')),
       mode('pairs', pairsOf(test).length >= 2, t('fewP')),
-      mode('race', n >= 4, t('fewQ', 4), settings('race'))),
+      mode('race', n >= 4, t('fewQ', 4), settings('race',Math.max(2,Math.floor(n/2))))),
     h('div', { cls: 'row foot' }, own && link(t('edit'), 'edit/' + id, 'sm'), card.public === 'yes' && btn(t('copyLink'), () => copy(location.href), 'line sm'),
       !own && btn(t('makeCopy'), () => { draft = { id: '', test, public: false, dirty: true }; go('edit'); }, 'line sm'),
       btn(t('download'), () => saveFile(id + '.json', JSON.stringify(test, null, 2), 'application/json'), 'line sm'), !own && card.owner && rep)));
@@ -689,146 +699,6 @@ async function editPage(show, id) {
   h('div', { cls: 'bar' }, h('div', { cls: 'wrap row', }, h('label', { cls: 'check' }, pub, t(d.hidden ? 'isHid' : 'makePub')), beads, saveB)));
 }
 
-/* ---------- игры ---------- */
-async function playPage(show, id, mode, resume) {
-  if (!['quiz', 'pairs', 'race'].includes(mode)) return go('test/' + id);
-  const [{ card, test }, sv] = await Promise.all([getTest(id), resume && user ? getSaves() : null]);
-  let state = sv && (sv.find(x => x.card.id === id && x.mode === mode) || {}).state;
-  if (state && state.v !== card.updated) { state = null; toast(t('changed')); }
-  const enough = mode === 'pairs' ? pairsOf(test).length >= 2 : test.questions.length >= (mode === 'race' ? 4 : 1);
-  if (!enough) return go('test/' + id);
-  document.title = test.title + ' | Ойна';
-  const box = h('div', { cls: 'play' });
-  if (!await show(box)) return;
-  const g = {
-    card, test, box, state, timers: new Set(), over: false,
-    after(ms, fn) { const x = setTimeout(() => { g.timers.delete(x); fn(); }, ms); g.timers.add(x); return x; },
-    top(left, st) {
-      const b = btn(t(user ? 'saveExit' : 'quit'), () => user ? busy(b, async () => {
-        await api('putSave', { test: id, mode, state: { ...st(), v: card.updated } }); toast(t('saved')); go('saves');
-      }) : go('test/' + id), 'line sm');
-      return h('div', { cls: 'play-top' }, left, b);
-    },
-    bowl: qazan('qazan'),
-    /** Дұрыс жауаптың тастары қазанға ұшады */
-    win(from, n) { for (let i = 0; i < n; i++) g.after(i * 130, () => { const k = Math.floor(Math.random() * 4); fly(from, g.bowl.el, k, z => { if (g.bowl.el.isConnected) g.bowl.drop(z, 2, k, (Math.random() - .5) * 90, 220); }); }); },
-    async end(score, kids, stones) {
-      g.over = true; stopGame && stopGame(); stopGame = null;
-      const best = h('p', { cls: 'hint' }, user ? '' : h('a', { href: '#/login', onclick: () => afterLogin = 'test/' + id }, t('guest')));
-      const pot = qazan('qazan tall', 15, 90);
-      box.replaceChildren(h('div', { cls: 'result' }, kids[0], pot.el, kids.slice(1), best, h('div', { cls: 'row', style: 'justify-content:center' }, btn(t('again'), () => go(`play/${id}/${mode}`)), link(t('otherGame'), 'test/' + id, 'line'))));
-      pot.pour(Math.max(3, Math.min(80, stones)), 38);
-      const big = box.querySelector('.big');
-      if (big && !calm() && score) { const from = performance.now(), up = z => { const u = Math.min(1, (z - from) / 1100); big.textContent = Math.round(score * (1 - (1 - u) ** 3)); if (u < 1 && big.isConnected) requestAnimationFrame(up); }; requestAnimationFrame(up); }
-      $app.focus({ preventScroll: true }); scrollTo(0, 0);
-      if (user) try { const r = await api('putSave', { test: id, mode, score }); best.textContent = mode === 'race' ? '' : t('best', r.best); } catch (e) { toast(errText(e)); }
-    }
-  };
-  let keys = null;
-  const onKey = e => { if (keys && !e.ctrlKey && !e.metaKey && !e.altKey) keys(e); };
-  addEventListener('keydown', onKey);
-  g.keys = f => keys = f;
-  stopGame = () => { g.over = true; g.timers.forEach(clearTimeout); cancelAnimationFrame(g.raf); removeEventListener('keydown', onKey); };
-  ({ quiz, pairs, race })[mode](g);
-}
-/** Сұрақ пен жауаптар. done(дұрыс па, қалған уақыт үлесі, батырма) бір рет шақырылады. foot: астыңғы жолдағы нәрсе */
-function askEl(g, q, sec, done, next, last, foot) {
-  const order = shuffle(q.options.map((_, i) => i)), roll = h('i', { cls: 'stone' }), fuse = h('div', { cls: 'fuse' }, h('b'), roll), from = performance.now();
-  const say = h('div', { cls: 'say', role: 'status' }), slot = h('div', { cls: 'slot' });
-  let ended = false;
-  const finish = pick => {
-    if (ended) return;
-    ended = true; cancelAnimationFrame(g.raf);
-    const ok = pick === q.correct, left = sec ? Math.max(0, 1 - (performance.now() - from) / 1000 / sec) : 0;
-    bs.forEach((b, k) => { b.disabled = true; b.classList.add(order[k] === q.correct ? 'right' : order[k] === pick ? 'wrong' : 'sunk'); });
-    done(ok, left, bs[order.indexOf(q.correct)]);
-    say.append(h('strong', {}, ok ? t('right_') : [t(pick === null ? 'timeUp' : 'wrong_'), rich(q.options[q.correct])]), q.explanation ? h('p', {}, rich(q.explanation)) : '');
-    const n = btn(t(last() ? 'finish' : 'next'), next, 'big'); slot.append(n);
-    n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest' });
-    g.keys(null);
-  };
-  const bs = order.map((o, k) => h('button', { cls: 'ans', type: 'button', style: `--c:${(BALLS[k] || ['#cdb8ff', '#a6e58c'][k - 4])};--k:${(DARK[k] || ['#8f74d6', '#62a848'][k - 4])};--i:${k}`, onclick: () => finish(o) }, h('b', {}, LETTERS[k]), rich(q.options[o])));
-  g.keys(e => { const k = Number(e.key) - 1; if (k >= 0 && k < bs.length) finish(order[k]); });
-  if (sec) {
-    const step = () => {
-      const l = Math.max(0, 1 - (performance.now() - from) / 1000 / sec), w = fuse.clientWidth - 30;
-      fuse.style.setProperty('--l', l); roll.style.transform = `translateX(${l * w}px) rotate(${l * w * 3.8}deg)`; fuse.classList.toggle('low', l < .25);
-      if (l <= 0) finish(null); else g.raf = requestAnimationFrame(step);
-    };
-    g.raf = requestAnimationFrame(step);
-  }
-  return h('div', { cls: 'stage' }, sec ? fuse : '', h('div', { cls: 'ask' }, h('div', { cls: 'q-text' }, rich(q.text)), say), h('div', { cls: 'answers' }, bs), h('div', { cls: 'foot-row' }, foot || h('span'), slot));
-}
-function quiz(g) {
-  const Q = g.test.questions;
-  const st = g.state || { order: shuffle(Q.map((_, i) => i)), i: 0, score: 0, bad: [], sec: Number(opts.quiz) };
-  const end = () => g.end(st.score, [h('h1', {}, t('resT')), h('div', { cls: 'big' }, String(st.score)), h('p', {}, t('correctN', Q.length - st.bad.length, Q.length)),
-    st.bad.length > 0 && h('div', { cls: 'review' }, h('h2', {}, t('review')), st.bad.map(i => h('div', {}, h('p', {}, rich(Q[i].text)), h('p', {}, h('strong', {}, rich(Q[i].options[Q[i].correct]))), Q[i].explanation && h('p', { cls: 'hint' }, rich(Q[i].explanation)))))], st.score / 250);
-  const draw = () => {
-    if (st.i >= Q.length) return end();
-    const no = st.i, sc = h('span', { cls: 'score' }, t('points', st.score));
-    g.box.replaceChildren(g.top([h('span', {}, t('question', no + 1, Q.length)), sc], () => st), askEl(g, Q[st.order[no]], st.sec, (ok, left, el) => {
-      const add = st.sec ? 500 + Math.round(500 * left) : 1000;
-      if (ok) { st.score += add; g.win(el, Math.round(add / 250)); sc.classList.add('up'); } else st.bad.push(st.order[no]);
-      st.i++; sc.textContent = t('points', st.score);
-    }, draw, () => st.i >= Q.length, g.bowl.el));
-  };
-  g.bowl.pour(Math.min(60, Math.round(st.score / 250)), 30);
-  draw();
-}
-function pairs(g) {
-  const P = pairsOf(g.test), R = 6;
-  const st = g.state || { order: shuffle(P.map((_, i) => i)), r: 0, bad: 0 };
-  // Последний раунд не должен состоять из одной пары
-  const rounds = []; for (let i = 0; i < P.length; i += R) rounds.push(st.order.slice(i, i + R));
-  if (rounds.length > 1 && rounds.at(-1).length === 1) rounds.at(-1).unshift(rounds.at(-2).pop());
-  const score = () => Math.max(0, P.length * 100 - st.bad * 20);
-  const draw = () => {
-    if (st.r >= rounds.length) return g.end(score(), [h('h1', {}, t('resT')), h('div', { cls: 'big' }, String(score())), h('p', {}, t('mistakes', st.bad))], score() / 25);
-    const ids = rounds[st.r], err = h('span', { cls: 'score' }, t('mistakes', st.bad)), from = st.bad;
-    let sel = null, left = ids.length;
-    const mk = (i, side) => { const b = h('button', { cls: 'pc ' + side, type: 'button', 'aria-pressed': 'false', onclick: () => tap(b) }, rich(P[i][side])); b.p = i; b.side = side; return b; };
-    const tap = b => {
-      if (b.classList.contains('ok')) return;
-      if (!sel || sel.side === b.side) { sel && sel.setAttribute('aria-pressed', 'false'); sel = sel === b ? null : b; sel && b.setAttribute('aria-pressed', 'true'); return; }
-      const a = sel; sel = null; a.setAttribute('aria-pressed', 'false');
-      // Сравниваем текст: у двух терминов может быть одинаковый ответ
-      const l = a.side === 'left' ? a : b, r = a.side === 'left' ? b : a;
-      if (P[l.p].right === P[r.p].right) { [a, b].forEach(z => { z.classList.add('ok'); z.disabled = true; }); g.win(r.side === 'right' ? r : a, 2); if (!--left) g.after(1000, () => { st.r++; draw(); }); }
-      else { st.bad++; err.textContent = t('mistakes', st.bad); [a, b].forEach(z => z.classList.add('no')); g.after(550, () => [a, b].forEach(z => z.classList.remove('no'))); }
-    };
-    const L = shuffle(ids), RR = shuffle(ids);
-    // При сохранении посреди раунда он начнётся заново, поэтому и ошибки берём на его начало
-    g.box.replaceChildren(g.top([h('span', {}, t('round', st.r + 1, rounds.length)), err], () => left ? { ...st, bad: from } : { ...st, r: st.r + 1 }),
-      h('div', { cls: 'pair-board' }, L.flatMap((i, k) => [mk(i, 'left'), mk(RR[k], 'right')])), h('div', { cls: 'foot-row' }, g.bowl.el));
-  };
-  draw();
-}
-function race(g) {
-  const Q = g.test.questions;
-  const n = Math.min(Number(opts.race), Math.floor(Q.length / 2));
-  const st = g.state || { order: shuffle(Q.map((_, i) => i)), i: 0, pos: Array(n).fill(0), goal: Math.max(2, Math.min(10, Math.ceil(Q.length / n * .7))) };
-  const N = st.pos.length, total = Q.length - Q.length % N; // у всех команд поровну ходов
-  const names = st.pos.map((_, i) => t('team', i + 1));
-  const over = () => st.i >= total || (st.i % N === 0 && Math.max(...st.pos) >= st.goal);
-  const at = i => Math.min(1, st.pos[i] / st.goal);
-  const place = (e, i, spin) => { e.style.left = `calc(${at(i) * 100}% - ${at(i) * 40}px)`; e.style.transform = `rotate(${spin ? 720 * at(i) : 720 * at(i)}deg)`; };
-  const lanes = now => h('div', { cls: 'lanes' }, names.map((nm, i) => { const b = h('i', { cls: 'stone' }); place(b, i);
-    return h('div', { cls: 'lane' + (i === now ? ' now' : ''), style: `--c:${BALLS[i]};--k:${DARK[i]}` }, h('strong', {}, nm), h('div', { cls: 'track' }, Array.from({ length: st.goal + 1 }, () => h('span')), b)); }));
-  const draw = () => {
-    if (over()) {
-      const m = Math.max(...st.pos), w = names.filter((_, i) => st.pos[i] === m);
-      return g.end(m, [h('h1', {}, t(w.length > 1 ? 'draw' : 'win', w.join(', '))), lanes(-1)], st.pos.reduce((a, b) => a + b, 0) * 5);
-    }
-    const team = st.i % N; let track = lanes(team);
-    g.box.replaceChildren(g.top(h('span', { cls: 'score' }, t('turn', names[team])), () => st), track, askEl(g, Q[st.order[st.i]], 0, ok => {
-      if (ok) st.pos[team] = Math.min(st.goal, st.pos[team] + 1);
-      st.i++;
-      place(track.querySelectorAll('i')[team], team);
-    }, draw, over));
-  };
-  draw();
-}
 
 route();
 if (token) api('me').then(r => { user = r.user; let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {} store.set('oina_user', JSON.stringify(user), keep); drawTop(); }).catch(() => {});
