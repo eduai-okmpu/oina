@@ -477,6 +477,14 @@ function generate_(q, u) {
   try { return { test: cleanTest_(test) }; } catch (err) { fail_('ai_error'); }
 }
 
+/** Проверка ИИ из редактора: выберите checkAi, нажмите «Выполнить» и посмотрите журнал. */
+function checkAi() {
+  const from = Date.now();
+  const test = generate_({ topic: 'Ом заңы', subject: 'physics', grade: '8', lang: 'kk', count: 3 }, { id: 'check', ai: true }).test;
+  console.log('Вопросов: ' + test.questions.length + ', пар: ' + test.pairs.length + ', ' + (Date.now() - from) + ' мс');
+  test.questions.forEach(function (x) { console.log(x.text + '\n' + x.options.join(' | ') + '\nВерно: ' + x.options[x.correct] + '\n' + x.explanation); });
+}
+
 function askGemma_(key, system, prompt) {
   let code = 'ai_error';
   for (let i = 0; i < AI_MODELS.length; i++) {
