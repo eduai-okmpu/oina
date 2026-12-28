@@ -101,35 +101,53 @@ function saveFile(name, text, type) {
 }
 
 /* ---------- шапка и маршруты ---------- */
+let navAt = null;
 function drawTop() {
   const p = location.hash.slice(2).split('/')[0];
   const a = (to, k) => h('a', { href: '#/' + to, 'aria-current': p === to ? 'page' : null }, t(k));
-  const mark = s('svg', { viewBox: '0 0 34 34', 'aria-hidden': 'true' }, s('rect', { width: 34, height: 34, rx: 9, fill: '#00594f' }),
-    s('circle', { cx: 11.5, cy: 11.5, r: 4.7, fill: SUN }), s('circle', { cx: 22.5, cy: 11.5, r: 4.7, fill: WHITE }), s('circle', { cx: 17, cy: 22.5, r: 4.7, fill: CORAL }));
+  const ball = h('i', { cls: 'roller' }), nav = h('nav', {}, a('', 'catalog'), user && [a('my', 'mine'), a('saves', 'saves')], ball);
   document.getElementById('top').replaceChildren(h('div', { cls: 'wrap' },
-    h('a', { cls: 'logo', href: '#/' }, mark, 'Ойна'),
-    h('nav', {}, a('', 'catalog'), user && a('my', 'mine'), user && a('saves', 'saves')),
-    h('div', { cls: 'who' },
-      user ? h('a', { href: '#/account' }, user.name.length > 16 ? user.name.slice(0, 15) + '…' : user.name) : [h('a', { href: '#/login' }, t('enter')), h('a', { cls: 'btn sm', href: '#/register' }, t('register'))])));
+    h('a', { cls: 'logo', href: '#/', 'aria-label': 'Ойна' }, [0, 1, 2].map(i => h('i', { style: `--c:${BALLS[i]};--k:${DARK[i]};--i:${i}` })), h('span', {}, 'Ойна')), nav,
+    h('div', { cls: 'who' }, user ? h('a', { href: '#/account' }, user.name.length > 16 ? user.name.slice(0, 15) + '…' : user.name)
+      : [h('a', { href: '#/login' }, t('enter')), h('a', { cls: 'btn sm', href: '#/register' }, t('register'))])));
+  // Мәзірдегі тас ашық бөлімге домалап барады
+  const on = nav.querySelector('[aria-current]');
+  if (!on) { ball.hidden = true; navAt = null; return; }
+  const to = on.offsetLeft + on.offsetWidth / 2, put = z => { ball.style.transform = `translateX(${z}px) rotate(${z * 6}deg)`; };
+  if (navAt === null) put(to); else { put(navAt); ball.offsetWidth; ball.classList.add('go'); put(to); }
+  navAt = to;
 }
 const PAGES = { '': home, my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage };
 const PRIVATE = ['my', 'saves', 'account', 'new', 'edit'];
 let afterLogin = '';
+let lastTest = '', shown = null;
 async function route() {
   if (stopGame) { stopGame(); stopGame = null; }
   const id = ++view;
   let [p, ...rest] = location.hash.slice(2).split('/');
   if (!Object.hasOwn(PAGES, p)) p = '';
   if (PRIVATE.includes(p) && !user) { afterLogin = location.hash.slice(2); return go('login'); }
-  document.body.classList.toggle('playing', p === 'play');
-  drawTop();
-  $app.replaceChildren(h('p', { cls: 'load' }, t('loading')));
+  if (p === 'test' || p === 'play') lastTest = rest[0];
+  $app.setAttribute('aria-busy', 'true');
+  // Ескі бет жаңасы дайын болғанша тұрады, тек кідіріс ұзаса тастар секіреді
+  const slow = setTimeout(() => { if (id === view) { document.body.classList.remove('playing'); $app.replaceChildren(loader()); } }, 350);
+  const key = [p, ...rest].join('/');
+  const show = (...k) => {
+    clearTimeout(slow);
+    if (id !== view) return false;
+    const put = () => {
+      document.body.classList.toggle('playing', p === 'play'); $app.removeAttribute('aria-busy');
+      $app.replaceChildren(...k.flat().filter(Boolean)); if (shown !== key) { drawTop(); scrollTo(0, 0); } shown = key;
+    };
+    if (shown !== key && shown !== null && document.startViewTransition && !calm() && !document.hidden) { const v = document.startViewTransition(put); v.finished.catch(() => {}); v.ready.catch(() => {}); v.updateCallbackDone.catch(() => {}); return v.updateCallbackDone.then(() => true); }
+    put(); return true;
+  };
   document.title = 'Ойна';
-  const show = (...k) => { if (id === view) { $app.replaceChildren(...k.flat().filter(Boolean)); scrollTo(0, 0); } return id === view; };
   try { await PAGES[p](show, ...rest); } catch (e) {
     if (!e.code) console.error(e);
-    if (e.code !== 'auth') show(h('div', { cls: 'wrap page' }, h('div', { cls: 'empty' }, h('p', {}, errText(e)), btn(t('retry'), route))));
+    if (e.code !== 'auth') await show(h('div', { cls: 'wrap page' }, h('div', { cls: 'empty' }, h('p', {}, errText(e)), btn(t('retry'), route))));
   }
+  clearTimeout(slow);
   if (id === view) $app.focus({ preventScroll: true });
 }
 addEventListener('hashchange', route);
@@ -142,33 +160,13 @@ const getSaves = async () => (await api('saves')).saves.map(z => ({ ...z, card: 
 
 /* ---------- каталог ---------- */
 const size = c => t('nQ', c.questions);
+const named = (svg, id) => { if (id === lastTest) svg.style.viewTransitionName = 'cover'; return svg; };
 function cardEl(c, tools) {
+  const art = named(cover(c.subject, c.id), c.id);
   return h('article', { cls: 'card' },
-    h('a', { href: '#/test/' + c.id }, cover(c.subject, c.id), h('h3', {}, rich(c.title)),
-      h('p', {}, [t('s_' + c.subject), c.grade && t('gr', c.grade), size(c)].filter(Boolean).join(', ')),
-      !tools && h('p', { cls: 'hint' }, c.author)), tools);
-}
-/** Басты беттегі тірі сұрақ */
-const TRY = [
-  ['Күш қандай бірлікпен өлшенеді?', ['Ньютон', 'Джоуль', 'Ватт', 'Паскаль']],
-  ['Тығыздық формуласы қайсы?', ['$\\frac{m}{V}$', '$\\frac{V}{m}$', '$mV$', '$m+V$']],
-  ['Су қандай элементтерден тұрады?', ['Сутек пен оттек', 'Көміртек пен оттек', 'Азот пен сутек', 'Гелий мен оттек']],
-  ['$\\sin 30^\\circ$ неге тең?', ['$\\frac{1}{2}$', '$\\frac{\\sqrt{3}}{2}$', '$1$', '$0$']]
-];
-let tryAt = 0;
-function tryBox() {
-  const box = h('section', { cls: 'try', 'aria-label': t('tryQ') });
-  const draw = () => {
-    const [q, o] = TRY[tryAt % TRY.length], say = h('p', { cls: 'say', role: 'status' }, t('tryQ'));
-    const bs = shuffle(o).map((v, k) => { const b = h('button', { type: 'button', cls: 'ans a' + k, onclick: () => {
-      bs.forEach(z => { z.disabled = true; z.classList.add(z.v === o[0] ? 'right' : z === b ? 'wrong' : 'dim'); });
-      say.textContent = v === o[0] ? t('right_') : t('wrong_').split('.')[0] + '.';
-      tryAt++; say.append(' ', h('button', { type: 'button', cls: 'linkish', onclick: () => { draw(); box.querySelector('.ans').focus({ preventScroll: true }); } }, t('tryNext')));
-    } }, h('b', {}, LETTERS[k]), rich(v)); b.v = v; return b; });
-    box.replaceChildren(say, h('p', { cls: 'try-q' }, rich(q)), h('div', { cls: 'answers' }, bs));
-  };
-  draw();
-  return box;
+    h('a', { href: '#/test/' + c.id, onclick: () => { document.querySelectorAll('.cover').forEach(z => z.style.viewTransitionName = ''); art.style.viewTransitionName = 'cover'; } },
+      h('div', { cls: 'plank' }, art), h('h3', {}, rich(c.title)),
+      h('p', {}, [t('s_' + c.subject), c.grade && t('gr', c.grade), size(c)].filter(Boolean).join(', ')), !tools && h('p', { cls: 'hint' }, c.author)), tools);
 }
 const subjectSelect = (v, all) => h('select', {}, all && h('option', { value: '' }, t('allSubj')),
   SUBJ.map(x => h('option', { value: x, selected: x === v }, t('s_' + x))));
@@ -182,10 +180,11 @@ async function home(show) {
   const chips = h('div', { cls: 'chips', role: 'group', 'aria-label': t('subject') });
   gr.setAttribute('aria-label', t('grade'));
   const out = h('div'), note0 = h('div');
-  show(h('div', { cls: 'wrap' }, h('div', { cls: 'mosaic' },
-    h('section', { cls: 'hero' }, h('h1', {}, t('heroT')), h('p', {}, t('heroP')), link(t('create'), 'new', 'sun big')), tryBox(),
-    ['quiz', 'pairs', 'race'].map((m, i) => h('a', { cls: 'kind ' + m, href: `#/play/S-${[1, 4, 3][i]}/${m}` }, modeArt(m), h('div', {}, h('h2', {}, t(m)), h('p', {}, t(m + 'P')))))),
-  h('div', { cls: 'cat-head' }, h('h2', {}, t('catalog'), ' ', count), h('div', { cls: 'filters' }, find, gr)), chips, note0, out));
+  const board = heroBoard();
+  await show(h('section', { cls: 'hero' }, h('div', { cls: 'wrap' }, board.el,
+    h('div', { cls: 'hero-row' }, h('div', {}, h('h1', {}, t('heroT')), h('p', {}, t('heroP'))), link(t('create'), 'new', 'big')))),
+  h('div', { cls: 'wrap' }, h('div', { cls: 'kinds' }, ['quiz', 'pairs', 'race'].map((m, i) => h('a', { cls: 'kind', href: `#/play/S-${[1, 4, 3][i]}/${m}` }, modeArt(m), h('h2', {}, t(m)), h('p', {}, t(m + 'P'))))),
+    h('div', { cls: 'cat-head' }, h('h2', {}, t('catalog'), ' ', count), h('div', { cls: 'filters' }, find, gr)), chips, note0, out));
   const own = SAMPLES.map(z => z.card);
   let tests = own;
   const note = h('p', { cls: 'hint', role: 'status' }, t('loadingMore'));
@@ -200,7 +199,7 @@ async function home(show) {
       (!subj || c.subject === subj) && (!gr.value || c.grade === gr.value));
     count.textContent = tests.length ? t('found', l.length) : '';
     const have = SUBJ.filter(z => tests.some(c => c.subject === z));
-    chips.replaceChildren(...(have.length > 1 ? ['', ...have] : []).map(z => h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(z === subj), style: '--c:' + (COLOR[z] || '#10302c'),
+    chips.replaceChildren(...(have.length > 1 ? ['', ...have] : []).map(z => h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(z === subj),
       onclick: () => { subj = z; draw(); chips.querySelector('[aria-pressed=true]').focus(); } }, t(z ? 's_' + z : 'allSubj'))));
     out.replaceChildren(l.length ? h('div', { cls: 'grid' }, l.map(c => cardEl(c)))
       : h('div', { cls: 'empty' }, h('p', {}, t(tests.length ? 'notFoundList' : 'noTests')), !tests.length && link(t('create'), 'new')));
@@ -214,8 +213,8 @@ async function home(show) {
 function field(label, props, hint) { const i = h('input', props); return [h('label', {}, label, i, hint && h('span', { cls: 'hint' }, hint)), i]; }
 function formPage(show, title, kids, button, submit, foot) {
   const err = h('p', { cls: 'err', role: 'alert' }), b = h('button', { cls: 'btn' }, button);
-  const side = h('div', { cls: 'side' }, cover(['math', 'kazakh', 'physics', 'history'][title.length % 4], title));
-  show(h('div', { cls: 'wrap auth' }, side, h('form', { cls: 'form', onsubmit: async e => {
+  const side = plinko(); side.pour(12, 160);
+  show(h('div', { cls: 'wrap auth' }, side.el, h('form', { cls: 'form', oninput: e => { if (e.target.type !== 'password') side.drop(); }, onsubmit: async e => {
     e.preventDefault(); err.textContent = ''; b.disabled = true; b.textContent = t('wait');
     try { await submit(); } catch (x) { if (!x.code) console.error(x); err.textContent = errText(x); }
     b.disabled = false; b.textContent = button;
@@ -296,7 +295,7 @@ async function my(show) {
 async function savesPage(show) {
   const saves = await getSaves();
   const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves'))),
-    saves.length ? saves.map(x => h('div', { cls: 'sv' }, cover(x.card.subject, x.card.id),
+    saves.length ? saves.map(x => h('div', { cls: 'sv' }, h('div', { cls: 'plank' }, cover(x.card.subject, x.card.id)),
       h('div', {}, h('h3', {}, rich(x.card.title)), h('p', {}, t(x.mode) + ' ', x.state && h('span', { cls: 'tag on' }, t('unfinished'))),
         x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
       h('div', { cls: 'row' }, x.state ? link(t('cont'), `play/${x.card.id}/${x.mode}/go`, 'sm') : link(t('again'), 'test/' + x.card.id, 'line sm'),
@@ -317,14 +316,14 @@ async function testPage(show, id) {
   document.title = test.title + ' | Ойна';
   const own = user && user.id === card.owner, n = test.questions.length;
   const pick = (mode, label, list) => { const x = h('select', { onchange: () => opts[mode] = x.value }, list.map(([v, l]) => h('option', { value: v, selected: v === opts[mode] }, l))); return h('label', {}, label, x); };
-  const mode = (m, ok, why, extra) => h('section', { cls: 'kind mode ' + m }, modeArt(m), h('h3', {}, t(m)), h('p', {}, t(m + 'P')), extra,
+  const mode = (m, ok, why, extra) => h('section', { cls: 'kind mode mode-' + m }, modeArt(m), h('h3', {}, t(m)), h('p', {}, t(m + 'P')), extra,
     ok ? link(t('start'), `play/${id}/${m}`) : h('p', { cls: 'hint' }, why));
   const rep = btn(t('report'), () => user ? busy(rep, async () => { await api('report', { id }); toast(t('reported')); }) : go('login'), 'line sm');
   show(h('div', { cls: 'wrap page' },
-    h('div', { cls: 'test-top', style: '--c:' + (COLOR[card.subject] || COLOR.other) }, h('div', { cls: 'tt' }, h('h1', {}, rich(test.title)),
+    h('div', { cls: 'test-top' }, h('div', { cls: 'tt' }, h('h1', {}, rich(test.title)),
       test.description && h('p', {}, rich(test.description)),
       h('p', {}, [t('s_' + card.subject), card.grade && t('gr', card.grade), n ? t('nQ', n) : t('nP', test.pairs.length)].filter(Boolean).join(', ')),
-      h('p', {}, t('author', card.author) + (card.owner ? ' (' + card.owner + ')' : ''))), cover(card.subject, id)),
+      h('p', {}, t('author', card.author) + (card.owner ? ' (' + card.owner + ')' : ''))), h('div', { cls: 'plank' }, named(cover(card.subject, id), id))),
     h('h2', {}, t('modesT')),
     h('div', { cls: 'modes' },
       mode('quiz', n >= 1, t('fewQ', 1), pick('quiz', t('time'), [['10', t('sec', 10)], ['20', t('sec', 20)], ['40', t('sec', 40)], ['0', t('noTime')]])),
@@ -370,12 +369,13 @@ function newPage(show) {
   const cn = h('select', {}, [5, 10, 15, 20, 30].map(x => h('option', { value: String(x), selected: x === 10 }, String(x))));
   const ask = () => ({ topic: ti.value.trim(), subject: sj.value, grade: gr.value, lang: ln.value, count: Number(cn.value) });
   const need = () => { if (ti.value.trim().length < 3) { toast(t('e_no_topic')); ti.focus(); return false; } return true; };
-  const answer = h('textarea', {});
-  const gen = btn(t('generate'), () => need() && busy(gen, async () => { const at = view, z = await generate(ask(), n => { gen.textContent = t('genStep', n, cn.value); }); if (at === view) openDraft(z); else { draft = { id: '', test: Object.assign(blank(), z), public: false, dirty: true }; toast(t('genReady')); } }, t('genStep', 0, cn.value)));
+  const answer = h('textarea', {}), row = h('div', { cls: 'pits', hidden: true });
+  const progress = (n, all) => { row.hidden = false; if (row.children.length !== all) row.replaceChildren(...Array.from({ length: all }, () => h('i', { cls: 'pit' }))); [...row.children].forEach((e, i) => { e.className = 'pit' + (i < n ? ' full' : i < n + 10 ? ' hop' : ''); e.style.cssText = `--c:${BALLS[i % 4]};--k:${DARK[i % 4]};--i:${i % 10}`; }); };
+  const gen = btn(t('generate'), () => need() && busy(gen, async () => { const at = view, z = await generate(ask(), n => { gen.textContent = t('genStep', n, cn.value); progress(n, Number(cn.value)); }); if (at === view) openDraft(z); else { draft = { id: '', test: Object.assign(blank(), z), public: false, dirty: true }; toast(t('genReady')); } }, t('genStep', 0, cn.value)).then(() => { row.hidden = true; }));
   show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('newT'))), h('div', { cls: 'ways' },
     h('section', { cls: 'way ai' }, h('h2', {}, t('byAi')), h('p', {}, t(user.ai ? 'byAiP' : 'aiOff')), tp,
       h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln), h('label', {}, t('count'), cn)),
-      user.ai ? gen : [btn(t('copyPrompt'), () => need() && copy(prompt_(ask())), 'line'), h('label', {}, t('pasteAns'), answer),
+      user.ai ? [row, gen] : [btn(t('copyPrompt'), () => need() && copy(prompt_(ask())), 'line'), h('label', {}, t('pasteAns'), answer),
         btn(t('openAns'), () => { try { openDraft(fromJson(answer.value)); } catch (e) { toast(t('e_bad_test')); } })]),
     h('section', { cls: 'way file' }, h('h2', {}, t('fromFile')), h('p', {}, t('fromFileP')), file, h('button', { type: 'button', cls: 'linkish', style: 'text-align:left', onclick: () =>
       saveFile('oina-ulgi.csv', '\ufeff' + ('Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған'), 'text/csv') }, t('template')),
@@ -489,11 +489,20 @@ async function editPage(show, id) {
   if (!id && draft.id) return go('edit/' + draft.id);
   const d = draft, x = d.test;
   if (x.lang !== 'en') x.lang = 'kk';
-  const touch = () => { d.dirty = true; };
+  let later; const touch = () => { d.dirty = true; clearTimeout(later); later = setTimeout(tick, 150); };
   const bind = (o, k, el) => { el.value = o[k] ?? ''; el.addEventListener('input', () => { o[k] = el.value; touch(); }); return el; };
   const ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
   const qs = h('div'), ps = h('div'), count = h('span', { cls: 'hint' });
-  const tick = () => { count.textContent = ' ' + x.questions.length; };
+  const beads = h('div', { cls: 'pits beads' });
+  const good = q => q.text.trim() && (q.options[q.correct] || '').trim() && new Set(q.options.map(o => o.trim()).filter(Boolean)).size >= 2;
+  const tick = () => {
+    count.textContent = ' ' + x.questions.length;
+    while (beads.children.length > x.questions.length) beads.lastChild.remove();
+    x.questions.forEach((q, i) => {
+      const b = beads.children[i] || beads.appendChild(h('button', { type: 'button', cls: 'pit', onclick: () => { const e = qs.children[i]; e.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' }); e.querySelector('textarea').focus({ preventScroll: true }); } }));
+      b.setAttribute('aria-label', t('qN', i + 1)); b.style.cssText = `--c:${BALLS[i % 4]};--k:${DARK[i % 4]}`; b.classList.toggle('full', !!good(q));
+    });
+  };
 
   function qEl(q) {
     while (q.options.length < 4) q.options.push('');
@@ -505,7 +514,7 @@ async function editPage(show, id) {
     };
     const area = (k, ph) => h('label', {}, ph, bind(q, k, h('textarea', { oninput: () => look(), maxlength: 1000 })));
     const el = h('section', { cls: 'panel q' }, h('div', { cls: 'qh' }, num, btn(t('del'), () => { x.questions.splice(x.questions.indexOf(q), 1); el.remove(); touch(); renum(); }, 'bad sm')),
-      area('text', t('qText')), h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt' }, h('b', { 'aria-hidden': 'true' }, LETTERS[i]),
+      area('text', t('qText')), h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt', style: `--c:${BALLS[i % 4]}` }, h('b', { 'aria-hidden': 'true' }, LETTERS[i]),
         h('input', { type: 'radio', name: group, checked: q.correct === i, 'aria-label': t('rightOne', i + 1), onchange: () => { q.correct = i; touch(); } }),
         bind(q.options, i, h('input', { 'aria-label': t('opt', i + 1), placeholder: t('opt', i + 1), maxlength: 300, oninput: () => look() }))))),
       area('explanation', t('expl')), prev);
@@ -551,7 +560,7 @@ async function editPage(show, id) {
     h('div', { style: 'margin-top:16px' }, btn(t('addQ'), () => { if (x.questions.length >= 300) return toast(t('e_too_big')); const q = blankQ(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus(); }, 'line')), user.ai && h('div', { cls: 'aiadd' }, aiT, aiB),
     h('h2', { cls: 'sect' }, t('pairsT')), h('p', { cls: 'hint' }, t('pairsH')), ps,
     h('div', { style: 'margin-top:14px' }, btn(t('addP'), () => { const p = { left: '', right: '' }; x.pairs.push(p); const e = pEl(p); ps.append(e); touch(); e.querySelector('input').focus(); }, 'line'))),
-  h('div', { cls: 'bar' }, h('div', { cls: 'wrap row', style: 'justify-content:space-between' }, h('label', { cls: 'check' }, pub, t(d.hidden ? 'isHid' : 'makePub')), saveB)));
+  h('div', { cls: 'bar' }, h('div', { cls: 'wrap row', }, h('label', { cls: 'check' }, pub, t(d.hidden ? 'isHid' : 'makePub')), beads, saveB)));
 }
 
 /* ---------- игры ---------- */
@@ -564,7 +573,7 @@ async function playPage(show, id, mode, resume) {
   if (!enough) return go('test/' + id);
   document.title = test.title + ' | Ойна';
   const box = h('div', { cls: 'play' });
-  if (!show(box)) return;
+  if (!await show(box)) return;
   const g = {
     card, test, box, state, timers: new Set(), over: false,
     after(ms, fn) { const x = setTimeout(() => { g.timers.delete(x); fn(); }, ms); g.timers.add(x); return x; },
@@ -574,10 +583,17 @@ async function playPage(show, id, mode, resume) {
       }) : go('test/' + id), 'line sm');
       return h('div', { cls: 'play-top' }, left, b);
     },
-    async end(score, kids) {
+    bowl: qazan('qazan'),
+    /** Дұрыс жауаптың тастары қазанға ұшады */
+    win(from, n) { for (let i = 0; i < n; i++) g.after(i * 130, () => { const k = Math.floor(Math.random() * 4); fly(from, g.bowl.el, k, z => { if (g.bowl.el.isConnected) g.bowl.drop(z, 2, k, (Math.random() - .5) * 90, 220); }); }); },
+    async end(score, kids, stones) {
       g.over = true; stopGame && stopGame(); stopGame = null;
       const best = h('p', { cls: 'hint' }, user ? '' : h('a', { href: '#/login', onclick: () => afterLogin = 'test/' + id }, t('guest')));
-      box.replaceChildren(h('div', { cls: 'result' }, kids, best, h('div', { cls: 'row', style: 'justify-content:center' }, btn(t('again'), () => go(`play/${id}/${mode}`)), link(t('otherGame'), 'test/' + id, 'line'))));
+      const pot = qazan('qazan tall', 15, 90);
+      box.replaceChildren(h('div', { cls: 'result' }, kids[0], pot.el, kids.slice(1), best, h('div', { cls: 'row', style: 'justify-content:center' }, btn(t('again'), () => go(`play/${id}/${mode}`)), link(t('otherGame'), 'test/' + id, 'line'))));
+      pot.pour(Math.max(3, Math.min(80, stones)), 38);
+      const big = box.querySelector('.big');
+      if (big && !calm() && score) { const from = performance.now(), up = z => { const u = Math.min(1, (z - from) / 1100); big.textContent = Math.round(score * (1 - (1 - u) ** 3)); if (u < 1 && big.isConnected) requestAnimationFrame(up); }; requestAnimationFrame(up); }
       $app.focus({ preventScroll: true }); scrollTo(0, 0);
       if (user) try { const r = await api('putSave', { test: id, mode, score }); best.textContent = mode === 'race' ? '' : t('best', r.best); } catch (e) { toast(errText(e)); }
     }
@@ -589,50 +605,49 @@ async function playPage(show, id, mode, resume) {
   stopGame = () => { g.over = true; g.timers.forEach(clearTimeout); cancelAnimationFrame(g.raf); removeEventListener('keydown', onKey); };
   ({ quiz, pairs, race })[mode](g);
 }
-/** Вопрос с ответами. done(верно, доля оставшегося времени) вызывается один раз, next после кнопки «Дальше». */
-function askEl(g, q, sec, done, next, last) {
-  const order = shuffle(q.options.map((_, i) => i)), bar = h('i'), from = performance.now();
-  const wrap = h('div', { cls: 'stage' }), answers = h('div', { cls: 'answers' });
+/** Сұрақ пен жауаптар. done(дұрыс па, қалған уақыт үлесі, батырма) бір рет шақырылады. foot: астыңғы жолдағы нәрсе */
+function askEl(g, q, sec, done, next, last, foot) {
+  const order = shuffle(q.options.map((_, i) => i)), roll = h('i', { cls: 'stone' }), fuse = h('div', { cls: 'fuse' }, h('b'), roll), from = performance.now();
+  const say = h('div', { cls: 'say', role: 'status' }), slot = h('div', { cls: 'slot' });
   let ended = false;
   const finish = pick => {
     if (ended) return;
     ended = true; cancelAnimationFrame(g.raf);
     const ok = pick === q.correct, left = sec ? Math.max(0, 1 - (performance.now() - from) / 1000 / sec) : 0;
-    bs.forEach((b, k) => { b.disabled = true; b.classList.add(order[k] === q.correct ? 'right' : order[k] === pick ? 'wrong' : 'dim'); });
-    done(ok, left);
-    const n = btn(t(last() ? 'finish' : 'next'), next);
-    wrap.append(h('div', { cls: 'after' }, h('div', { role: 'status' }, h('strong', {}, ok ? t('right_') : [t(pick === null ? 'timeUp' : 'wrong_'), rich(q.options[q.correct])]),
-      q.explanation && h('p', {}, rich(q.explanation))), n));
+    bs.forEach((b, k) => { b.disabled = true; b.classList.add(order[k] === q.correct ? 'right' : order[k] === pick ? 'wrong' : 'sunk'); });
+    done(ok, left, bs[order.indexOf(q.correct)]);
+    say.append(h('strong', {}, ok ? t('right_') : [t(pick === null ? 'timeUp' : 'wrong_'), rich(q.options[q.correct])]), q.explanation ? h('p', {}, rich(q.explanation)) : '');
+    const n = btn(t(last() ? 'finish' : 'next'), next, 'big'); slot.append(n);
     n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest' });
     g.keys(null);
   };
-  const bs = order.map((o, k) => h('button', { cls: 'ans a' + k, type: 'button', onclick: () => finish(o) }, h('b', {}, LETTERS[k]), rich(q.options[o])));
-  answers.append(...bs);
+  const bs = order.map((o, k) => h('button', { cls: 'ans', type: 'button', style: `--c:${(BALLS[k] || ['#cdb8ff', '#a6e58c'][k - 4])};--k:${(DARK[k] || ['#8f74d6', '#62a848'][k - 4])};--i:${k}`, onclick: () => finish(o) }, h('b', {}, LETTERS[k]), rich(q.options[o])));
   g.keys(e => { const k = Number(e.key) - 1; if (k >= 0 && k < bs.length) finish(order[k]); });
   if (sec) {
     const step = () => {
-      const l = 1 - (performance.now() - from) / 1000 / sec;
-      bar.style.width = Math.max(0, l * 100) + '%'; bar.className = l < .25 ? 'low' : '';
+      const l = Math.max(0, 1 - (performance.now() - from) / 1000 / sec), w = fuse.clientWidth - 30;
+      fuse.style.setProperty('--l', l); roll.style.transform = `translateX(${l * w}px) rotate(${l * w * 3.8}deg)`; fuse.classList.toggle('low', l < .25);
       if (l <= 0) finish(null); else g.raf = requestAnimationFrame(step);
     };
     g.raf = requestAnimationFrame(step);
   }
-  wrap.append(...(sec ? [h('div', { cls: 'timer' }, bar)] : []), h('div', { cls: 'ask' }, rich(q.text)), answers);
-  return wrap;
+  return h('div', { cls: 'stage' }, sec ? fuse : '', h('div', { cls: 'ask' }, h('div', { cls: 'q-text' }, rich(q.text)), say), h('div', { cls: 'answers' }, bs), h('div', { cls: 'foot-row' }, foot || h('span'), slot));
 }
 function quiz(g) {
   const Q = g.test.questions;
   const st = g.state || { order: shuffle(Q.map((_, i) => i)), i: 0, score: 0, bad: [], sec: Number(opts.quiz) };
   const end = () => g.end(st.score, [h('h1', {}, t('resT')), h('div', { cls: 'big' }, String(st.score)), h('p', {}, t('correctN', Q.length - st.bad.length, Q.length)),
-    st.bad.length > 0 && h('div', { cls: 'review' }, h('h2', {}, t('review')), st.bad.map(i => h('div', {}, h('p', {}, rich(Q[i].text)), h('p', {}, h('strong', {}, rich(Q[i].options[Q[i].correct]))), Q[i].explanation && h('p', { cls: 'hint' }, rich(Q[i].explanation)))))]);
+    st.bad.length > 0 && h('div', { cls: 'review' }, h('h2', {}, t('review')), st.bad.map(i => h('div', {}, h('p', {}, rich(Q[i].text)), h('p', {}, h('strong', {}, rich(Q[i].options[Q[i].correct]))), Q[i].explanation && h('p', { cls: 'hint' }, rich(Q[i].explanation)))))], st.score / 250);
   const draw = () => {
     if (st.i >= Q.length) return end();
     const no = st.i, sc = h('span', { cls: 'score' }, t('points', st.score));
-    g.box.replaceChildren(g.top([h('span', {}, t('question', no + 1, Q.length)), sc], () => st), askEl(g, Q[st.order[no]], st.sec, (ok, left) => {
-      if (ok) st.score += st.sec ? 500 + Math.round(500 * left) : 1000; else st.bad.push(st.order[no]);
+    g.box.replaceChildren(g.top([h('span', {}, t('question', no + 1, Q.length)), sc], () => st), askEl(g, Q[st.order[no]], st.sec, (ok, left, el) => {
+      const add = st.sec ? 500 + Math.round(500 * left) : 1000;
+      if (ok) { st.score += add; g.win(el, Math.round(add / 250)); sc.classList.add('up'); } else st.bad.push(st.order[no]);
       st.i++; sc.textContent = t('points', st.score);
-    }, draw, () => st.i >= Q.length));
+    }, draw, () => st.i >= Q.length, g.bowl.el));
   };
+  g.bowl.pour(Math.min(60, Math.round(st.score / 250)), 30);
   draw();
 }
 function pairs(g) {
@@ -643,46 +658,47 @@ function pairs(g) {
   if (rounds.length > 1 && rounds.at(-1).length === 1) rounds.at(-1).unshift(rounds.at(-2).pop());
   const score = () => Math.max(0, P.length * 100 - st.bad * 20);
   const draw = () => {
-    if (st.r >= rounds.length) return g.end(score(), [h('h1', {}, t('resT')), h('div', { cls: 'big' }, String(score())), h('p', {}, t('mistakes', st.bad))]);
+    if (st.r >= rounds.length) return g.end(score(), [h('h1', {}, t('resT')), h('div', { cls: 'big' }, String(score())), h('p', {}, t('mistakes', st.bad))], score() / 25);
     const ids = rounds[st.r], err = h('span', { cls: 'score' }, t('mistakes', st.bad)), from = st.bad;
     let sel = null, left = ids.length;
-    const mk = (i, side) => { const b = h('button', { cls: 'pc', type: 'button', 'aria-pressed': 'false', onclick: () => tap(b) }, rich(P[i][side])); b.p = i; b.side = side; return b; };
+    const mk = (i, side) => { const b = h('button', { cls: 'pc ' + side, type: 'button', 'aria-pressed': 'false', onclick: () => tap(b) }, rich(P[i][side])); b.p = i; b.side = side; return b; };
     const tap = b => {
       if (b.classList.contains('ok')) return;
       if (!sel || sel.side === b.side) { sel && sel.setAttribute('aria-pressed', 'false'); sel = sel === b ? null : b; sel && b.setAttribute('aria-pressed', 'true'); return; }
       const a = sel; sel = null; a.setAttribute('aria-pressed', 'false');
       // Сравниваем текст: у двух терминов может быть одинаковый ответ
       const l = a.side === 'left' ? a : b, r = a.side === 'left' ? b : a;
-      if (P[l.p].right === P[r.p].right) { [a, b].forEach(z => { z.classList.add('ok'); z.disabled = true; }); if (!--left) g.after(500, () => { st.r++; draw(); }); }
+      if (P[l.p].right === P[r.p].right) { [a, b].forEach(z => { z.classList.add('ok'); z.disabled = true; }); g.win(r.side === 'right' ? r : a, 2); if (!--left) g.after(1000, () => { st.r++; draw(); }); }
       else { st.bad++; err.textContent = t('mistakes', st.bad); [a, b].forEach(z => z.classList.add('no')); g.after(550, () => [a, b].forEach(z => z.classList.remove('no'))); }
     };
     const L = shuffle(ids), RR = shuffle(ids);
     // При сохранении посреди раунда он начнётся заново, поэтому и ошибки берём на его начало
     g.box.replaceChildren(g.top([h('span', {}, t('round', st.r + 1, rounds.length)), err], () => left ? { ...st, bad: from } : { ...st, r: st.r + 1 }),
-      h('div', { cls: 'pair-board' }, L.flatMap((i, k) => [mk(i, 'left'), mk(RR[k], 'right')])));
+      h('div', { cls: 'pair-board' }, L.flatMap((i, k) => [mk(i, 'left'), mk(RR[k], 'right')])), h('div', { cls: 'foot-row' }, g.bowl.el));
   };
   draw();
 }
 function race(g) {
-  const Q = g.test.questions, C = [SUN, CORAL, SKY, '#d9b3f0'];
+  const Q = g.test.questions;
   const n = Math.min(Number(opts.race), Math.floor(Q.length / 2));
   const st = g.state || { order: shuffle(Q.map((_, i) => i)), i: 0, pos: Array(n).fill(0), goal: Math.max(2, Math.min(10, Math.ceil(Q.length / n * .7))) };
   const N = st.pos.length, total = Q.length - Q.length % N; // у всех команд поровну ходов
   const names = st.pos.map((_, i) => t('team', i + 1));
   const over = () => st.i >= total || (st.i % N === 0 && Math.max(...st.pos) >= st.goal);
-  const lanes = now => h('div', { cls: 'lanes' }, names.map((nm, i) => h('div', { cls: 'lane' + (i === now ? ' now' : ''), style: '--c:' + C[i] }, h('strong', {}, nm),
-    h('div', { cls: 'track' }, Array.from({ length: st.goal + 1 }, () => h('span')), h('i', { style: `left:${Math.min(1, st.pos[i] / st.goal) * 100}%;transform:translateX(-${Math.min(1, st.pos[i] / st.goal) * 65}%)` })))));
+  const at = i => Math.min(1, st.pos[i] / st.goal);
+  const place = (e, i, spin) => { e.style.left = `calc(${at(i) * 100}% - ${at(i) * 40}px)`; e.style.transform = `rotate(${spin ? 720 * at(i) : 720 * at(i)}deg)`; };
+  const lanes = now => h('div', { cls: 'lanes' }, names.map((nm, i) => { const b = h('i', { cls: 'stone' }); place(b, i);
+    return h('div', { cls: 'lane' + (i === now ? ' now' : ''), style: `--c:${BALLS[i]};--k:${DARK[i]}` }, h('strong', {}, nm), h('div', { cls: 'track' }, Array.from({ length: st.goal + 1 }, () => h('span')), b)); }));
   const draw = () => {
     if (over()) {
       const m = Math.max(...st.pos), w = names.filter((_, i) => st.pos[i] === m);
-      return g.end(m, [h('h1', {}, t(w.length > 1 ? 'draw' : 'win', w.join(', '))), lanes(-1)]);
+      return g.end(m, [h('h1', {}, t(w.length > 1 ? 'draw' : 'win', w.join(', '))), lanes(-1)], st.pos.reduce((a, b) => a + b, 0) * 5);
     }
     const team = st.i % N; let track = lanes(team);
     g.box.replaceChildren(g.top(h('span', { cls: 'score' }, t('turn', names[team])), () => st), track, askEl(g, Q[st.order[st.i]], 0, ok => {
       if (ok) st.pos[team] = Math.min(st.goal, st.pos[team] + 1);
       st.i++;
-      const i = track.querySelectorAll('i')[team], f = st.pos[team] / st.goal;
-      i.style.left = f * 100 + '%'; i.style.transform = `translateX(-${f * 65}%)`;
+      place(track.querySelectorAll('i')[team], team);
     }, draw, over));
   };
   draw();
