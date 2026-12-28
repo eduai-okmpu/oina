@@ -60,6 +60,8 @@ label>input,label>select,label>textarea{margin-top:6px;font-weight:400}
 .mosaic .kind{grid-column:span 4;display:grid;grid-template-columns:118px 1fr;gap:18px;align-items:center}
 .kind h2{font-size:21px;margin-bottom:5px}
 .kind p{font-size:16px;line-height:1.4}
+a.kind{color:inherit;text-decoration:none}a.kind:hover h2{text-decoration:underline;text-underline-offset:4px}
+.aiadd{display:grid;grid-template-columns:1fr auto;gap:12px;margin-top:14px}
 .mode-art{display:block;width:100%;height:auto}
 .cat-head{display:flex;justify-content:space-between;align-items:center;gap:16px 40px;flex-wrap:wrap;margin:60px 0 18px}
 .cat-head h2{font-size:36px}
@@ -190,7 +192,7 @@ label>input,label>select,label>textarea{margin-top:6px;font-weight:400}
 .mosaic{gap:12px}.hero,.try{border-radius:22px;padding:26px 20px}.try .ans{min-height:64px;font-size:16px;gap:10px}.try-q{font-size:23px}
 .mosaic .kind{grid-template-columns:92px 1fr;padding:16px}
 .cat-head{margin-top:40px}.filters{grid-template-columns:1fr 1fr;width:100%}.chips{flex-wrap:nowrap;overflow-x:auto;padding:4px}.chip{white-space:nowrap}
-.opts,.two{grid-template-columns:1fr}.panel{padding:18px}
+.opts,.two,.aiadd{grid-template-columns:1fr}.panel{padding:18px}
 .play{padding:14px 14px 18px;gap:12px}.play .answers{grid-template-columns:1fr;gap:10px}.play .ans{min-height:66px}.ask{min-height:130px;padding:20px}
 .pair-board{gap:9px}.pc{padding:8px 10px;min-height:70px}
 .lanes{padding:8px}.lane{grid-template-columns:92px 1fr;padding:3px 8px;font-size:15px}.track span{width:12px;height:12px}

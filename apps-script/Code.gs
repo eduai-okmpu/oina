@@ -14,8 +14,10 @@ const CHUNK = 45000;        // в ячейку помещается 50 000 зн�
 const PARTS = 10;           // значит, тест до 450 000 знаков
 const MAX_TESTS = 200;      // тестов на человека
 const MAX_REG_DAY = 300;    // регистраций в день на весь сайт
-const AI_USER_DAY = 10;     // генераций в день на человека
-const AI_ALL_DAY = 100;     // генераций в день на весь сайт
+const AI_USER_DAY = 40;     // генераций в день на человека
+const AI_ALL_DAY = 300;     // генераций в день на весь сайт
+const AI_MODELS = ['gemma-4-26b-a4b-it', 'gemma-4-31b-it']; // вторая берётся, если первая занята
+const SAMPLE = /^S-\d{1,2}$/;  // готовые игры лежат на самом сайте, не в таблице
 const TOKEN_DAYS = 30;
 const MODES = ['quiz', 'pairs', 'race'];
 const SUBJECTS = ['physics', 'math', 'informatics', 'chemistry', 'biology', 'geography',
@@ -115,13 +117,18 @@ function doGet() {
 }
 
 function doPost(e) {
+  const from = Date.now();
+  let action = '?';
   try {
     const q = JSON.parse(e.postData.contents);
+    action = String(q.action).slice(0, 30);
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, q.action)) fail_('unknown');
     const out = ACTIONS[q.action](q) || {};
     out.ok = true;
+    console.log(action + ': ok, ' + (Date.now() - from) + ' мс');
     return json_(out);
   } catch (err) {
+    if (err && err.code) console.warn(action + ': ' + err.code);
     if (err && err.code) return json_({ ok: false, code: err.code });
     console.error(err && err.stack || err);
     return json_({ ok: false, code: 'server' });
@@ -405,10 +412,10 @@ function saveRows_() {
 function saves_(q, u) {
   const names = names_(), seen = {};
   metas_().forEach(function (t) { if (t.public === 'yes' || t.owner === u.id) seen[t.id] = card_(t, names); });
-  return { saves: saveRows_().filter(function (s) { return s.user === u.id && seen[s.test]; })
+  return { saves: saveRows_().filter(function (s) { return s.user === u.id && (seen[s.test] || SAMPLE.test(s.test)); })
     .sort(function (a, b) { return a.updated < b.updated ? 1 : -1; })
     .map(function (s) {
-      return { card: seen[s.test], mode: s.mode, best: s.best, last: s.last, games: s.games,
+      return { card: seen[s.test] || null, test: s.test, mode: s.mode, best: s.best, last: s.last, games: s.games,
         state: s.state ? JSON.parse(s.state) : null, updated: s.updated };
     }) };
 }
@@ -418,7 +425,7 @@ function putSave_(q, u) {
   if (state.length > 20000) fail_('too_big');
   const score = Math.max(0, Math.min(1e6, Math.round(Number(q.score)) || 0));
   return locked_(function () {
-    if (!metas_().some(function (t) { return t.id === q.test && (t.public === 'yes' || t.owner === u.id); })) fail_('not_found');
+    if (!SAMPLE.test(q.test) && !metas_().some(function (t) { return t.id === q.test && (t.public === 'yes' || t.owner === u.id); })) fail_('not_found');
     const s = saveRows_().filter(function (x) { return x.user === u.id && x.test === q.test && x.mode === q.mode; })[0];
     const done = !state;
     const best = Math.max(s ? s.best : 0, done ? score : 0);
@@ -436,54 +443,75 @@ function deleteSave_(q, u) {
   });
 }
 
-/* ================= Генерация (Gemini) ================= */
+/* ================= Генерация (Gemma 4 через Gemini API) ================= */
 
 function generate_(q, u) {
   if (!u.ai) fail_('ai_off');
-  const props = PropertiesService.getScriptProperties();
-  const key = props.getProperty('GEMINI_KEY') || fail_('ai_no_key');
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') || fail_('ai_no_key');
   const topic = text_(q.topic, 300);
   if (topic.length < 3) fail_('no_topic');
-  const count = Math.max(5, Math.min(30, Number(q.count) || 10));
-  const lang = { kk: 'Kazakh (Cyrillic)', ru: 'Russian', en: 'English' }[q.lang] || 'Kazakh (Cyrillic)';
+  const count = Math.max(1, Math.min(10, Number(q.count) || 10));
+  const lang = q.lang === 'en' ? 'English' : 'Kazakh (Cyrillic script)';
   const grade = /^([1-9]|1[01])$/.test(String(q.grade)) ? String(q.grade) : '';
+  const avoid = (Array.isArray(q.avoid) ? q.avoid : []).slice(-40).map(function (s) { return '- ' + text_(s, 150); });
   locked_(function () { spend_('ai', u.id, AI_USER_DAY, AI_ALL_DAY, 'ai_limit'); });
-  const str = { type: 'STRING' };
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
-    (props.getProperty('GEMINI_MODEL') || 'gemini-3.5-flash-lite') + ':generateContent', {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: { 'x-goog-api-key': key },
-    payload: JSON.stringify({
-      systemInstruction: { parts: [{ text: 'You write accurate school quiz questions for teachers. Each question has exactly one correct answer and three plausible wrong ones of similar length. Never mark a doubtful answer as correct. Write every formula as LaTeX between single dollar signs and every fraction with \\frac. Pairs match a term, quantity or name with its short definition or formula; all left and right sides are unique.' }] },
-      contents: [{ role: 'user', parts: [{ text: 'Topic: ' + topic + '\nSubject: ' + text_(q.subject, 30) +
-        '\nSchool grade: ' + (grade || 'any') + '\nLanguage: ' + lang + '\nQuestions: ' + count + '\nPairs: ' + Math.min(12, count) }] }],
-      generationConfig: { responseMimeType: 'application/json', responseSchema: {
-        type: 'OBJECT', required: ['title', 'questions', 'pairs'], properties: {
-          title: str,
-          questions: { type: 'ARRAY', items: { type: 'OBJECT', required: ['text', 'correct', 'wrong', 'explanation'],
-            properties: { text: str, correct: str, wrong: { type: 'ARRAY', items: str }, explanation: str } } },
-          pairs: { type: 'ARRAY', items: { type: 'OBJECT', required: ['left', 'right'], properties: { left: str, right: str } } }
-        } } }
-    })
-  });
-  if (res.getResponseCode() !== 200) {
-    console.error('Gemini ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 500));
-    fail_(res.getResponseCode() === 429 ? 'ai_limit' : 'ai_error');
-  }
-  let g;
-  try {
-    g = JSON.parse(JSON.parse(res.getContentText()).candidates[0].content.parts
-      .map(function (p) { return p.text || ''; }).join(''));
-  } catch (err) { fail_('ai_error'); }
-  return { test: cleanTest_({
+  const g = askGemma_(key,
+    'You write accurate school quiz questions for teachers. Every question has exactly one correct answer and exactly three plausible wrong answers of similar length. ' +
+    'Solve each question yourself first and never include a doubtful one. Write formulas as LaTeX between single dollar signs and every fraction with \\frac. ' +
+    'Pairs match a term with its short definition, unit or formula, without repeats. Answer with JSON only.',
+    'Topic: ' + topic + '\nSubject: ' + (SUBJECTS.indexOf(q.subject) >= 0 ? q.subject : 'other') + '\nSchool grade: ' + (grade || 'any') +
+    '\nWrite everything in: ' + lang + '\nNumber of questions: ' + count + '\nNumber of pairs: 6' +
+    (avoid.length ? '\nDo not repeat these questions:\n' + avoid.join('\n') : '') +
+    '\nJSON shape: {"title":"","questions":[{"text":"","correct":"","wrong":["","",""],"explanation":""}],"pairs":[{"left":"","right":""}]}');
+  const list = Array.isArray(g.questions) ? g.questions.filter(Boolean) : [];
+  const test = {
     title: g.title || topic, subject: q.subject, grade: grade, lang: q.lang, pairs: g.pairs,
-    questions: (g.questions || []).map(function (x) {
-      const options = [x.correct].concat((x.wrong || []).slice(0, 3));
+    questions: list.slice(0, count).map(function (x) {
+      const wrong = (Array.isArray(x.wrong) ? x.wrong : []).filter(function (w) { return text_(w, 300) !== text_(x.correct, 300); });
+      const options = [x.correct].concat(wrong.slice(0, 3));
       const at = Math.floor(Math.random() * options.length);
       options[0] = options[at]; options[at] = x.correct;
       return { text: x.text, options: options, correct: at, explanation: x.explanation };
     })
-  }) };
+  };
+  try { return { test: cleanTest_(test) }; } catch (err) { fail_('ai_error'); }
+}
+
+function askGemma_(key, system, prompt) {
+  let code = 'ai_error';
+  for (let i = 0; i < AI_MODELS.length; i++) {
+    let res;
+    try {
+      res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + AI_MODELS[i] + ':generateContent', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+        payload: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'minimal' } }
+        })
+      });
+    } catch (err) { console.warn(AI_MODELS[i] + ': нет ответа'); code = 'ai_busy'; continue; }
+    const status = res.getResponseCode(), body = res.getContentText();
+    if (status === 200) {
+      try {
+        const parts = JSON.parse(body).candidates[0].content.parts.filter(function (p) { return !p.thought; });
+        return parseAi_(parts.map(function (p) { return p.text || ''; }).join(''));
+      } catch (err) { console.warn(AI_MODELS[i] + ': ответ не разобран, ' + body.length + ' знаков'); code = 'ai_error'; continue; }
+    }
+    console.warn(AI_MODELS[i] + ' ' + status + ': ' + body.slice(0, 300));
+    if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(body)) fail_('ai_key');
+    code = status === 429 ? 'ai_limit' : status >= 500 ? 'ai_busy' : 'ai_error';
+  }
+  fail_(code);
+}
+
+/** Модель иногда пишет \frac с одной чертой. В JSON это портит формулу, поэтому черту удваиваем до разбора. */
+function parseAi_(s) {
+  s = s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1);
+  s = s.replace(/\\\\|\\u[0-9a-fA-F]{4}|\\["\/]|\\n(?!(?:u|e|eq|abla|ot|otin|i)(?![a-zA-Z]))|\\[bfrt](?![a-zA-Z])|\\/g, function (m) {
+    return m === '\\' ? '\\\\' : m;
+  });
+  return JSON.parse(s);
 }
 
 /* ================= Служебное ================= */

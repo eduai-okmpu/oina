@@ -135,6 +135,11 @@ async function route() {
 addEventListener('hashchange', route);
 addEventListener('beforeunload', e => { if (draft && draft.dirty) e.preventDefault(); });
 
+/* ---------- дайын ойындар ---------- */
+const sample = id => SAMPLES.find(z => z.card.id === id);
+const getTest = async id => sample(id) ? structuredClone(sample(id)) : api('getTest', { id });
+const getSaves = async () => (await api('saves')).saves.map(z => ({ ...z, card: z.card || (sample(z.test) || {}).card })).filter(z => z.card);
+
 /* ---------- каталог ---------- */
 const size = c => t('nQ', c.questions);
 function cardEl(c, tools) {
@@ -176,18 +181,20 @@ async function home(show) {
   let subj = '';
   const chips = h('div', { cls: 'chips', role: 'group', 'aria-label': t('subject') });
   gr.setAttribute('aria-label', t('grade'));
-  const out = h('div', {}, h('p', { cls: 'load' }, t('loading')));
+  const out = h('div'), note0 = h('div');
   show(h('div', { cls: 'wrap' }, h('div', { cls: 'mosaic' },
     h('section', { cls: 'hero' }, h('h1', {}, t('heroT')), h('p', {}, t('heroP')), link(t('create'), 'new', 'sun big')), tryBox(),
-    ['quiz', 'pairs', 'race'].map(m => h('section', { cls: 'kind ' + m }, modeArt(m), h('div', {}, h('h2', {}, t(m)), h('p', {}, t(m + 'P')))))),
-  h('div', { cls: 'cat-head' }, h('h2', {}, t('catalog'), ' ', count), h('div', { cls: 'filters' }, find, gr)), chips, out));
-  let tests;
+    ['quiz', 'pairs', 'race'].map((m, i) => h('a', { cls: 'kind ' + m, href: `#/play/S-${[1, 4, 3][i]}/${m}` }, modeArt(m), h('div', {}, h('h2', {}, t(m)), h('p', {}, t(m + 'P')))))),
+  h('div', { cls: 'cat-head' }, h('h2', {}, t('catalog'), ' ', count), h('div', { cls: 'filters' }, find, gr)), chips, note0, out));
+  const own = SAMPLES.map(z => z.card);
+  let tests = own;
+  const note = h('p', { cls: 'hint', role: 'status' }, t('loadingMore'));
   const load = async () => {
-    try { tests = (await api('list')).tests; draw(); }
-    catch (e) { out.replaceChildren(h('div', { cls: 'empty' }, h('p', {}, errText(e)), btn(t('retry'), load))); }
+    note.replaceChildren(t('loadingMore'));
+    try { tests = [...(await api('list')).tests, ...own]; note.replaceChildren(); draw(); }
+    catch (e) { note.replaceChildren(errText(e) + ' ', h('button', { type: 'button', cls: 'linkish', onclick: load }, t('retry'))); }
   };
   const draw = () => {
-    if (!tests) return;
     const w = find.value.trim().toLowerCase();
     const l = tests.filter(c => (!w || (c.title + ' ' + c.author + ' ' + c.owner + ' ' + c.id).toLowerCase().includes(w)) &&
       (!subj || c.subject === subj) && (!gr.value || c.grade === gr.value));
@@ -199,6 +206,7 @@ async function home(show) {
       : h('div', { cls: 'empty' }, h('p', {}, t(tests.length ? 'notFoundList' : 'noTests')), !tests.length && link(t('create'), 'new')));
   };
   find.oninput = gr.onchange = draw;
+  note0.append(note); draw();
   await load();
 }
 
@@ -286,7 +294,7 @@ async function my(show) {
 
 /* ---------- сохранения ---------- */
 async function savesPage(show) {
-  const { saves } = await api('saves');
+  const saves = await getSaves();
   const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves'))),
     saves.length ? saves.map(x => h('div', { cls: 'sv' }, cover(x.card.subject, x.card.id),
       h('div', {}, h('h3', {}, rich(x.card.title)), h('p', {}, t(x.mode) + ' ', x.state && h('span', { cls: 'tag on' }, t('unfinished'))),
@@ -305,7 +313,7 @@ const pairsOf = x => {
 };
 const opts = { quiz: '20', race: '2' };
 async function testPage(show, id) {
-  const { card, test } = await api('getTest', { id });
+  const { card, test } = await getTest(id);
   document.title = test.title + ' | Ойна';
   const own = user && user.id === card.owner, n = test.questions.length;
   const pick = (mode, label, list) => { const x = h('select', { onchange: () => opts[mode] = x.value }, list.map(([v, l]) => h('option', { value: v, selected: v === opts[mode] }, l))); return h('label', {}, label, x); };
@@ -316,7 +324,7 @@ async function testPage(show, id) {
     h('div', { cls: 'test-top', style: '--c:' + (COLOR[card.subject] || COLOR.other) }, h('div', { cls: 'tt' }, h('h1', {}, rich(test.title)),
       test.description && h('p', {}, rich(test.description)),
       h('p', {}, [t('s_' + card.subject), card.grade && t('gr', card.grade), n ? t('nQ', n) : t('nP', test.pairs.length)].filter(Boolean).join(', ')),
-      h('p', {}, t('author', card.author) + ' (' + card.owner + ')')), cover(card.subject, id)),
+      h('p', {}, t('author', card.author) + (card.owner ? ' (' + card.owner + ')' : ''))), cover(card.subject, id)),
     h('h2', {}, t('modesT')),
     h('div', { cls: 'modes' },
       mode('quiz', n >= 1, t('fewQ', 1), pick('quiz', t('time'), [['10', t('sec', 10)], ['20', t('sec', 20)], ['40', t('sec', 40)], ['0', t('noTime')]])),
@@ -324,12 +332,31 @@ async function testPage(show, id) {
       mode('race', n >= 4, t('fewQ', 4), pick('race', t('teams'), [['2', '2'], ['3', '3'], ['4', '4']]))),
     h('div', { cls: 'row foot' }, own && link(t('edit'), 'edit/' + id, 'sm'), card.public === 'yes' && btn(t('copyLink'), () => copy(location.href), 'line sm'),
       !own && btn(t('makeCopy'), () => { draft = { id: '', test, public: false, dirty: true }; go('edit'); }, 'line sm'),
-      btn(t('download'), () => saveFile(id + '.json', JSON.stringify(test, null, 2), 'application/json'), 'line sm'), !own && rep)));
+      btn(t('download'), () => saveFile(id + '.json', JSON.stringify(test, null, 2), 'application/json'), 'line sm'), !own && card.owner && rep)));
 }
 
 /* ---------- создание ---------- */
 const blankQ = () => ({ text: '', options: ['', '', '', ''], correct: 0, explanation: '' });
 const blank = () => ({ title: '', description: '', subject: 'physics', grade: '', lang: 'kk', questions: [blankQ()], pairs: [] });
+/** ЖИ бір сұраныста 10 сұраққа дейін жазады, көбірек керек болса бірнеше рет сұраймыз */
+async function generate(a, step) {
+  let all = null;
+  while (!all || all.questions.length < a.count) {
+    const had = all ? all.questions.length : 0;
+    step(had);
+    let r;
+    try { r = (await api('generate', { ...a, count: Math.min(10, a.count - had), avoid: all ? all.questions.map(q => q.text) : a.avoid || [] })).test; }
+    catch (e) { if (all) { toast(errText(e)); break; } throw e; }
+    if (!all) all = r;
+    else {
+      const seen = new Set(all.questions.map(q => q.text)), more = r.questions.filter(q => !seen.has(q.text));
+      if (!more.length) break;
+      all.questions.push(...more);
+    }
+  }
+  all.questions = all.questions.slice(0, a.count);
+  return all;
+}
 function openDraft(test) { draft = { id: '', test: Object.assign(blank(), test), public: false, dirty: true }; go('edit'); }
 
 function newPage(show) {
@@ -344,7 +371,7 @@ function newPage(show) {
   const ask = () => ({ topic: ti.value.trim(), subject: sj.value, grade: gr.value, lang: ln.value, count: Number(cn.value) });
   const need = () => { if (ti.value.trim().length < 3) { toast(t('e_no_topic')); ti.focus(); return false; } return true; };
   const answer = h('textarea', {});
-  const gen = btn(t('generate'), () => need() && busy(gen, async () => openDraft((await api('generate', ask())).test), t('generating')));
+  const gen = btn(t('generate'), () => need() && busy(gen, async () => { const at = view, z = await generate(ask(), n => { gen.textContent = t('genStep', n, cn.value); }); if (at === view) openDraft(z); else { draft = { id: '', test: Object.assign(blank(), z), public: false, dirty: true }; toast(t('genReady')); } }, t('genStep', 0, cn.value)));
   show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('newT'))), h('div', { cls: 'ways' },
     h('section', { cls: 'way ai' }, h('h2', {}, t('byAi')), h('p', {}, t(user.ai ? 'byAiP' : 'aiOff')), tp,
       h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln), h('label', {}, t('count'), cn)),
@@ -454,7 +481,7 @@ async function readXlsx(buf) {
 /* ---------- редактор ---------- */
 async function editPage(show, id) {
   if (id && !(draft && draft.id === id && draft.dirty)) {
-    const r = await api('getTest', { id });
+    const r = await getTest(id);
     if (r.card.owner !== user.id) throw fail('not_found');
     draft = { id, test: r.test, public: r.card.public === 'yes', hidden: r.card.public === 'hidden' };
   }
@@ -493,6 +520,17 @@ async function editPage(show, id) {
       btn(t('del'), () => { x.pairs.splice(x.pairs.indexOf(p), 1); el.remove(); touch(); }, 'bad sm'));
     return el;
   }
+  const aiT = h('input', { maxlength: 300, 'aria-label': t('topic'), placeholder: t('topic') });
+  const aiB = btn(t('aiAdd'), () => {
+    const topic = aiT.value.trim() || x.title.trim();
+    if (topic.length < 3) { toast(t('e_no_topic')); return aiT.focus(); }
+    busy(aiB, async () => {
+      const z = await generate({ topic, subject: x.subject, grade: x.grade, lang: x.lang, count: 5, avoid: x.questions.map(q => q.text).filter(Boolean) }, () => {});
+      for (const q of [...x.questions]) if (!q.text.trim() && !q.options.some(o => o.trim())) { qs.children[x.questions.indexOf(q)].remove(); x.questions.splice(x.questions.indexOf(q), 1); }
+      x.questions.push(...z.questions); const els = z.questions.map(qEl); qs.append(...els); renum(); touch();
+      toast(t('aiAdded', z.questions.length)); els[0] && els[0].scrollIntoView({ block: 'center' });
+    }, t('generating'));
+  }, 'line');
   const pub = h('input', { type: 'checkbox', checked: d.public, disabled: d.hidden, onchange: () => { d.public = pub.checked; touch(); } });
   const saveB = btn(t('save'), () => {
     const used = x.questions.filter(q => q.text.trim() || q.options.some(o => o.trim()));
@@ -510,7 +548,7 @@ async function editPage(show, id) {
       h('label', {}, t('subject'), bind(x, 'subject', subjectSelect())), h('label', {}, t('grade'), bind(x, 'grade', gradeSelect('', 'anyGr'))), h('label', {}, t('testLang'), bind(x, 'lang', ln)),
       h('label', { cls: 'wide' }, t('descr'), bind(x, 'description', h('input', { maxlength: 500 })))),
     h('h2', { cls: 'sect' }, t('questions'), count), h('p', { cls: 'hint' }, t('optHint')), qs,
-    h('div', { style: 'margin-top:16px' }, btn(t('addQ'), () => { if (x.questions.length >= 300) return toast(t('e_too_big')); const q = blankQ(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus(); }, 'line')),
+    h('div', { style: 'margin-top:16px' }, btn(t('addQ'), () => { if (x.questions.length >= 300) return toast(t('e_too_big')); const q = blankQ(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus(); }, 'line')), user.ai && h('div', { cls: 'aiadd' }, aiT, aiB),
     h('h2', { cls: 'sect' }, t('pairsT')), h('p', { cls: 'hint' }, t('pairsH')), ps,
     h('div', { style: 'margin-top:14px' }, btn(t('addP'), () => { const p = { left: '', right: '' }; x.pairs.push(p); const e = pEl(p); ps.append(e); touch(); e.querySelector('input').focus(); }, 'line'))),
   h('div', { cls: 'bar' }, h('div', { cls: 'wrap row', style: 'justify-content:space-between' }, h('label', { cls: 'check' }, pub, t(d.hidden ? 'isHid' : 'makePub')), saveB)));
@@ -519,8 +557,8 @@ async function editPage(show, id) {
 /* ---------- игры ---------- */
 async function playPage(show, id, mode, resume) {
   if (!['quiz', 'pairs', 'race'].includes(mode)) return go('test/' + id);
-  const [{ card, test }, sv] = await Promise.all([api('getTest', { id }), resume && user ? api('saves') : null]);
-  let state = sv && (sv.saves.find(x => x.card.id === id && x.mode === mode) || {}).state;
+  const [{ card, test }, sv] = await Promise.all([getTest(id), resume && user ? getSaves() : null]);
+  let state = sv && (sv.find(x => x.card.id === id && x.mode === mode) || {}).state;
   if (state && state.v !== card.updated) { state = null; toast(t('changed')); }
   const enough = mode === 'pairs' ? pairsOf(test).length >= 2 : test.questions.length >= (mode === 'race' ? 4 : 1);
   if (!enough) return go('test/' + id);
