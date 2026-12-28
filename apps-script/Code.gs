@@ -487,10 +487,14 @@ function checkAi() {
 
 function askGemma_(key, system, prompt) {
   let code = 'ai_error';
-  for (let i = 0; i < AI_MODELS.length; i++) {
+  const from = Date.now();
+  // До трёх кругов по обеим моделям: перегрузка у Google обычно проходит за секунды
+  for (let i = 0; i < AI_MODELS.length * 3 && Date.now() - from < 90000; i++) {
+    if (i && i % AI_MODELS.length === 0) Utilities.sleep(4000 * i / AI_MODELS.length);
+    const model = AI_MODELS[i % AI_MODELS.length];
     let res;
     try {
-      res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + AI_MODELS[i] + ':generateContent', {
+      res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
         payload: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
@@ -498,15 +502,15 @@ function askGemma_(key, system, prompt) {
           generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'minimal' } }
         })
       });
-    } catch (err) { console.warn(AI_MODELS[i] + ': нет ответа'); code = 'ai_busy'; continue; }
+    } catch (err) { console.warn(model + ': нет ответа'); code = 'ai_busy'; continue; }
     const status = res.getResponseCode(), body = res.getContentText();
     if (status === 200) {
       try {
         const parts = JSON.parse(body).candidates[0].content.parts.filter(function (p) { return !p.thought; });
         return parseAi_(parts.map(function (p) { return p.text || ''; }).join(''));
-      } catch (err) { console.warn(AI_MODELS[i] + ': ответ не разобран, ' + body.length + ' знаков'); code = 'ai_error'; continue; }
+      } catch (err) { console.warn(model + ': ответ не разобран, ' + body.length + ' знаков'); code = 'ai_error'; continue; }
     }
-    console.warn(AI_MODELS[i] + ' ' + status + ': ' + body.slice(0, 300));
+    console.warn(model + ' ' + status + ': ' + body.slice(0, 300));
     if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(body)) fail_('ai_key');
     code = status === 429 ? 'ai_limit' : status >= 500 ? 'ai_busy' : 'ai_error';
   }
