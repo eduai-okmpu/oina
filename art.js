@@ -1,73 +1,58 @@
 'use strict';
-/* Бүкіл сайттың бір тілі: тақта мен тастар.
-   Ойылған нәрсе: қойылатын орын. Дөңес нәрсе: басылатын нәрсе. Тас: уақыт, ұпай, сұрақ. */
 const NS = 'http://www.w3.org/2000/svg';
 function s(tag, a, ...kids) {
   const e = document.createElementNS(NS, tag);
   for (const k in a) e.setAttribute(k, a[k]);
   e.append(...kids); return e;
 }
-const BALLS = ['#ffc23d', '#ff7a5c', '#8fdcf2', '#f7fbf9'], DARK = ['#c98a08', '#c6452b', '#4aa6c1', '#b4cbc4'];
-const PIT = '#0a4639', EDGE = '#07342a';
+const BALLS = ['#4263dd','#499889','#d4834a','#9381c2'], DARK = ['#2e46a6','#2b7567','#ab6230','#615191'];
+const PIT = '#eef0f4', EDGE = '#e1e5eb';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function rng(text) {
-  let x = 2166136261;
-  for (const c of text) x = Math.imul(x ^ c.charCodeAt(0), 16777619) >>> 0;
-  return () => { x = x + 0x6D2B79F5 >>> 0; let y = Math.imul(x ^ x >>> 15, 1 | x); y ^= y + Math.imul(y ^ y >>> 7, 61 | y); return ((y ^ y >>> 14) >>> 0) / 4294967296; };
-}
-
-/* ---------- тастан жиналған суреттер ---------- */
-const PEGS = {
-  physics: [['..###...###..', '..###...###..', '..ooo...ooo..', '..ooo...ooo..', '..ooooooooo..', '...ooooooo...', '.............'],
-    ['.............', '..oo....oo...', '.o..o..o..o..', 'o....##....o.', '.#..#..#..#..', '..##....##...', '.............']],
-  math: [['.....########', '.....#.......', '....#...o.o..', '#...#....o...', '.#.#....o.o..', '..#..........', '.............'],
-    ['.............', '.###########.', '....#...#....', '....#...#....', '....#...#..o.', '...##...#.o..', '...#....##...'],
-    ['.............', '..#.....o...o', '..#......o.o.', '#####.....o..', '..#......o.o.', '..#.....o...o', '.............']],
-  informatics: [['.............', '...#...o.#...', '..#....o..#..', '.#....o....#.', '..#..o....#..', '...#.o...#...', '.............'],
-    ['.###########.', '.#.........#.', '.#.o.......#.', '.#..o..oo..#.', '.#.o.......#.', '.###########.', '....#####....']],
-  chemistry: [['....#####....', '.....#.#.....', '.....#.#.....', '....#...#....', '...#ooooo#...', '..#ooooooo#..', '..#########..'],
-    ['.............', '...##...##...', '..####.####..', '...##ooo##...', '....ooooo....', '....ooooo....', '.....ooo.....']],
-  biology: [['........####.', '.....#####o#.', '....####o###.', '...####o###..', '...###o###...', '...##o##.....', '...o.........']],
-  geography: [['....o........', '...ooo...o...', '..#####.ooo..', '.###########.', '#############', '.............', '.............']],
-  history: [['.####...####.', '#....#.#....#', '#.##.#.#.##.#', '#..#.#.#.#..#', '.##..#.#..##.', '.....#.#.....', '.....ooo.....']],
-  kazakh: [['....#####....', '...#.....#...', '.........#...', '...#######...', '...#.....#...', '...#.....#...', '....#####....']],
-  russian: [['....#####....', '...#....#....', '...#....#....', '....#####....', '.....#..#....', '....#...#....', '...#....#....']],
-  english: [['..##.........', '.#..#........', '#....#..ooo..', '######.....o.', '#....#..oooo.', '#....#.o...o.', '#....#..oooo.']],
-  other: [['..#########..', '..#.......#..', '..#.o...o.#..', '..#...o...#..', '..#.o...o.#..', '..#.......#..', '..#########..']]
+const glyphs = {
+ diagonal:'M5 19 19 5M6 5h13v13',down:'M12 3v17m-7-7 7 7 7-7',
+ quiz:'M20.5 13a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0ZM10 1.5h4m-2 0v3m6.5 2.8 2-2M12 13l3-4',
+ pairs:'M3 5h8v12H3zM14 7h7v12h-7zM6 2h8v2M17 4h2',
+ race:'M5 22V3M5 4c6-5 9 5 16 0v10c-7 5-10-5-16 0',
+ spark:'M11 4c0 5-3 8-9 9 6 1 9 4 9 9 1-5 4-8 9-9-5-1-8-4-9-9ZM19 1v6m-3-3h6',
+ pen:'M4 15 17 2l5 5L9 20l-6 1zM14 5l5 5M13 21h9',
+ file:'M5 21V3h9l5 5v13zM14 3v6h5M9 13h6M9 17h4',
+ home:'M3 10l9-7 9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2z',
+ grid:'M4 3h5a1 1 0 0 1 1 1v6H3V4a1 1 0 0 1 1-1zm10 0h6a1 1 0 0 1 1 1v6h-7zM3 14h7v7H4a1 1 0 0 1-1-1zm11 0h7v6a1 1 0 0 1-1 1h-6z',
+ bookmark:'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4.5L5 21Z',
+ plus:'M5 12h14M12 5v14', play:'M6 4.5Q6 2.5 8 3.5L21 11Q22.5 12 21 13L8 20.5Q6 21.5 6 19.5Z',
+ arrow:'M4 12h16m-7-7 7 7-7 7', back:'M20 12H4m7-7-7 7 7 7',
+ search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0zM16 16l5 5',
+ user:'M16 7.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
+ folder:'M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z',
+ history:'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',
+ cap:'M1 9l11-5 11 5-11 5zM5 11v6q7 5 14 0v-6m3-1v6',
+ list:'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
+ close:'M5 5l14 14M19 5 5 19', menu:'M3 6h18M3 12h18M3 18h18'
 };
-/** Мұқаба: тақтадағы тастар пәннің белгісін құрайды */
-function cover(subject, seed) {
-  const set = PEGS[subject] || PEGS.other, r = rng(seed), rows = set[Math.floor(r() * set.length)];
-  const a = Math.floor(r() * 4), b = (a + 1 + Math.floor(r() * 3)) % 4;
-  const svg = s('svg', { viewBox: '0 0 300 172', class: 'cover', 'aria-hidden': 'true' }), id = 'p' + Math.random().toString(36).slice(2);
-  svg.append(s('defs', {}, s('pattern', { id, width: 20, height: 20, x: 20, y: 16, patternUnits: 'userSpaceOnUse' }, s('circle', { cx: 10, cy: 10, r: 7.6, fill: EDGE }))),
-    s('rect', { x: 20, y: 16, width: 260, height: 140, fill: `url(#${id})` }));
-  rows.forEach((row, y) => [...row].forEach((c, x) => {
-    if (c === '.') return;
-    const k = c === '#' ? a : b, g = s('g', { class: 'peg', style: `--d:${(x * 26 + (6 - y) * 34)}ms;--w:${x * 32}ms` });
-    g.append(s('circle', { cx: 30 + x * 20, cy: 26 + y * 20, r: 8.4, fill: DARK[k] }), s('circle', { cx: 30 + x * 20, cy: 25 + y * 20, r: 8, fill: BALLS[k] }), s('circle', { cx: 27.6 + x * 20, cy: 22 + y * 20, r: 2, fill: '#fff', opacity: .65 }));
-    svg.append(g);
-  }));
-  seen.observe(svg);
-  return svg;
+function icon(key, size=20) {
+  return s('svg', {class:'icon',width:size,height:size,viewBox:'0 0 24 24','aria-hidden':true,
+    stroke:'currentColor','stroke-width':1.7,'stroke-linejoin':'round','stroke-linecap':'round',
+    fill:key==='play'?'currentColor':'none'}, s('path',{d:glyphs[key]}));
 }
-const seen = new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }), { threshold: .3 });
-
-/** Ойын қалай жүретінін көрсететін кішкентай көрініс */
-function modeArt(m) {
-  const g = s('svg', { viewBox: '0 0 260 130', class: 'demo ' + m, 'aria-hidden': 'true' });
-  const ball = (x, y, k, cls = '', r = 11) => s('g', { class: 'b ' + cls }, s('circle', { cx: x, cy: y + 1.5, r, fill: DARK[k] }), s('circle', { cx: x, cy: y, r, fill: BALLS[k] }), s('circle', { cx: x - r * .32, cy: y - r * .36, r: r * .22, fill: '#fff', opacity: .7 }));
-  if (m === 'quiz') {
-    [0, 1, 2, 3].forEach(i => { const x = 8 + (i % 2) * 62, y = 12 + (i >> 1) * 56; g.append(s('g', { class: 'tile t' + i }, s('rect', { x, y: y + 6, width: 54, height: 40, rx: 11, fill: DARK[i] }), s('rect', { x, y, width: 54, height: 40, rx: 11, fill: BALLS[i] }))); });
-    g.append(s('path', { d: 'M150 62V78A40 40 0 0 0 190 118H210A40 40 0 0 0 250 78V62Z', fill: EDGE }), ball(182, 105, 0), ball(206, 106, 2), ball(195, 86, 1), ball(97, 32, 1, 'fly'));
-  } else if (m === 'pairs') {
-    [0, 1, 2].forEach(i => { const y = 24 + i * 41, to = [1, 2, 0][i];
-      g.append(s('path', { d: `M50 ${y}C130 ${y} 130 ${24 + to * 41} 210 ${24 + to * 41}`, class: 'link l' + i, stroke: BALLS[i], pathLength: 1 })); });
-    [0, 1, 2].forEach(i => { const y = 24 + i * 41; g.append(s('circle', { cx: 36, cy: y, r: 17, fill: EDGE }), ball(36, y, i, '', 12), s('circle', { cx: 224, cy: 24 + [1, 2, 0][i] * 41, r: 17, fill: EDGE }), ball(224, 24 + [1, 2, 0][i] * 41, i, 'pop p' + i, 12)); });
-  } else {
-    [0, 1, 2].forEach(i => { const y = 24 + i * 41; g.append(s('rect', { x: 10, y: y - 14, width: 240, height: 28, rx: 14, fill: EDGE }), s('circle', { cx: 236, cy: y, r: 5, fill: '#1d7a66' }), ball(24, y, i, 'run r' + i)); });
+function modeArt(key) {
+  if (['quiz','pairs','race'].includes(key)) {
+    return h('img',{cls:'cutout',alt:'',draggable:'false',src:'assets/'+key+'.webp'});
   }
-  return g;
+  const glyph=icon(key,30);
+  glyph.classList.add('symbol');
+  return glyph;
+}
+function cover(subject,id) {
+  const key=({'S-1':'wave','S-2':'force','S-3':'current','S-4':'geometry','S-5':'trig','S-6':'english'})[id] ||
+    ({physics:'force',math:'geometry',english:'english',geography:'wave',informatics:'current',chemistry:'trig'})[subject] || 'trig';
+  return h('div',{cls:'cover print paper-'+key,'aria-hidden':'true'},
+    h('i',{cls:'shape'}), h('img',{alt:'',draggable:'false',loading:'lazy',src:'assets/'+key+'.webp'}));
+}
+function figure() {
+  return h('div',{cls:'artwork','aria-hidden':'true'},
+    h('div',{cls:'orbit'}),h('div',{cls:'sun'}),
+    h('img',{cls:'portrait',alt:'',src:'assets/statue.webp',fetchpriority:'high',draggable:'false'}),
+    h('img',{cls:'ink',alt:'',src:'assets/ink.svg',draggable:'false'}));
 }
 const loader = () => h('div', { cls: 'loader', role: 'status', 'aria-label': t('loading') }, [0, 1, 2].map(i => h('i', { style: `--c:${BALLS[i]};--k:${DARK[i]};--i:${i}` })));
 
@@ -199,42 +184,6 @@ class Stones {
     }
   }
 }
-const FONT = '900 100px Geologica';
-/** Басты бет: әріптерге құйылатын тастар, астында тоғыз отау */
-function heroBoard() {
-  const word = 'ОЙНА', cups = 9, gap = .085;
-  // Әріптер арасы тас өтетіндей кең
-  const lay = (c, w, H) => {
-    c.font = FONT; const ws = [...word].map(z => c.measureText(z).width / 100), k = ws.reduce((x, y) => x + y) + gap * 3;
-    const top = w < 700 ? 60 : 92, fl = H - Math.min(74, w * .09), size = Math.min(w * .95 / k, (fl - top) * .88), y = fl - size * .17;
-    let x = (w - size * k) / 2; const xs = ws.map(z => { const q = x; x += (z + gap) * size; return q; });
-    return { size, y, fl, put: (dy = 0) => { c.font = FONT.replace('100px', size + 'px'); [...word].forEach((z, n) => c.fillText(z, xs[n], y + dy)); } };
-  };
-  const floor = (c, w, H, fl) => { const g = w / cups, r = g * .4; for (let i = 0; i < cups; i++) { c.beginPath(); c.ellipse(g * (i + .5), fl, r, H - fl - 8, 0, 0, Math.PI); c.fill(); } };
-  const b = new Stones('hero-board', { r: 14, max: 120, fit: 48, ready: document.fonts.load(FONT, word),
-    solid(c, w, H) {
-      const { size, fl, put } = lay(c, w, H);
-      c.fillRect(0, fl, w, H); c.globalCompositeOperation = 'destination-out'; floor(c, w, H, fl); c.globalCompositeOperation = 'source-over';
-      put(); put(size * .05);
-    },
-    paint(c, w, H) {
-      const { size, fl, put } = lay(c, w, H);
-      c.fillStyle = EDGE; floor(c, w, H, fl);
-      c.fillStyle = EDGE; for (let i = Math.round(size * .055); i > 0; i--) put(i);
-      c.fillStyle = '#f7fbf9'; put();
-    } });
-  if (calm()) for (let i = 0; i < 34; i++) b.drop();
-  // Тастар үздіксіз айналымда: ескісі отаудан кетеді, жаңасы жоғарыдан түседі
-  let wait = 0, used = 0;
-  b.each = dt => {
-    wait -= dt; const full = Math.min(b.max, Math.round(b.w / 13));
-    if (wait > 0 || used > full + 60) return;
-    if (b.list.length >= full) b.list.shift();
-    b.drop(); used++; wait = b.list.length < full ? .06 : .55;
-  };
-  b.el.addEventListener('pointerenter', () => { used = Math.min(used, 40); });
-  return b;
-}
 const roundRect = (c, x, y, w, H, r) => { c.beginPath(); c.roundRect(x, y, w, H, r); };
 /** Қазан: жиналған тастар салынатын ыдыс */
 function qazan(cls, r = 10, max = 70) {
@@ -242,14 +191,6 @@ function qazan(cls, r = 10, max = 70) {
   return new Stones(cls, { r, max,
     solid(c, w, H) { c.fillRect(0, 0, w, H); c.globalCompositeOperation = 'destination-out'; hole(c, w, H); },
     paint(c, w, H) { c.fillStyle = PIT; hole(c, w, H); c.fillStyle = EDGE; c.fillRect(4, 0, w - 8, 5); } });
-}
-/** Тіркелу бетіндегі тақта: шегелер арасынан түсетін тастар */
-function plinko() {
-  const each = (w, H, fn) => { const g = 62; for (let y = 70, k = 0; y < H - 110; y += 54, k++) for (let x = (k % 2 ? g / 2 : 0) + (w % g) / 2; x < w; x += g) fn(x, y); };
-  const cup = (c, w, H) => { roundRect(c, 14, H - 92, w - 28, 80, 40); c.fill(); };
-  return new Stones('plinko', { r: 13, max: 60,
-    solid(c, w, H) { c.fillRect(0, H - 60, w, 60); c.globalCompositeOperation = 'destination-out'; cup(c, w, H); c.globalCompositeOperation = 'source-over'; each(w, H, (x, y) => { c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); }); },
-    paint(c, w, H) { c.fillStyle = EDGE; cup(c, w, H); each(w, H, (x, y) => { c.fillStyle = EDGE; c.beginPath(); c.arc(x, y + 3, 7, 0, 7); c.fill(); c.fillStyle = '#2f9780'; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); }); } });
 }
 /** Тасты бір жерден екінші жерге доғамен ұшыру */
 function fly(from, to, k, done) {
