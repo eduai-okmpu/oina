@@ -1,0 +1,540 @@
+/**
+ * Ойна: сервер сайта с играми для уроков на Google Таблице.
+ * Листы: users (люди), tests (тесты, JSON прямо в ячейках), saves (сохранения).
+ * @OnlyCurrentDoc
+ */
+const HEADS = {
+  users: ['id', 'login', 'name', 'salt', 'hash', 'reset', 'ai', 'blocked', 'created'],
+  tests: ['id', 'owner', 'title', 'subject', 'grade', 'lang', 'questions', 'public', 'reports',
+    'created', 'updated', 'json1', 'json2', 'json3', 'json4', 'json5', 'json6', 'json7', 'json8', 'json9', 'json10'],
+  saves: ['user', 'test', 'mode', 'best', 'last', 'games', 'state', 'updated']
+};
+const META = 11;            // столбцы tests до json1
+const CHUNK = 45000;        // в ячейку помещается 50 000 знаков
+const PARTS = 10;           // значит, тест до 450 000 знаков
+const MAX_TESTS = 200;      // тестов на человека
+const MAX_REG_DAY = 300;    // регистраций в день на весь сайт
+const AI_USER_DAY = 10;     // генераций в день на человека
+const AI_ALL_DAY = 100;     // генераций в день на весь сайт
+const TOKEN_DAYS = 30;
+const MODES = ['quiz', 'pairs', 'race'];
+const SUBJECTS = ['physics', 'math', 'informatics', 'chemistry', 'biology', 'geography',
+  'history', 'kazakh', 'russian', 'english', 'other'];
+
+/* ================= Меню таблицы ================= */
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Ойна')
+    .addItem('Подготовить листы', 'setup')
+    .addItem('Код для сброса пароля (выбранный человек)', 'menuResetCode')
+    .addSeparator()
+    .addItem('Ввести ключ Gemini', 'menuGeminiKey')
+    .addItem('Включить или выключить ИИ выбранному человеку', 'menuToggleAi')
+    .addSeparator()
+    .addItem('Заблокировать или разблокировать человека', 'menuToggleBlock')
+    .addItem('Скрыть выбранный тест из каталога', 'menuHideTest')
+    .addToUi();
+}
+
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('SECRET')) {
+    props.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
+  }
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  Object.keys(HEADS).forEach(function (name) {
+    const head = HEADS[name];
+    let sheet = book.getSheetByName(name);
+    if (sheet && String(sheet.getRange(1, 1).getValue()) !== head[0]) {
+      sheet.setName(name + '_old_' + Date.now()); // лист от прошлой версии не трогаем
+      sheet = null;
+    }
+    if (!sheet) sheet = book.insertSheet(name);
+    if (sheet.getMaxColumns() < head.length) {
+      sheet.insertColumnsAfter(sheet.getMaxColumns(), head.length - sheet.getMaxColumns());
+    }
+    sheet.getRange(1, 1, sheet.getMaxRows(), head.length).setNumberFormat('@').setWrap(false);
+    sheet.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  });
+}
+
+function selected_(name) {
+  const sheet = SpreadsheetApp.getActiveSheet();
+  const row = sheet.getActiveRange().getRow();
+  if (sheet.getName() !== name || row < 2 || !sheet.getRange(row, 1).getDisplayValue()) {
+    throw new Error('Выберите строку на листе ' + name);
+  }
+  return { sheet: sheet, row: row };
+}
+
+function menuResetCode() {
+  const s = selected_('users');
+  const u = users_().filter(function (x) { return x.row === s.row; })[0];
+  const code = randomText_(10);
+  s.sheet.getRange(s.row, 6).setValue(hmac_('reset:' + u.id + ':' + code));
+  SpreadsheetApp.getUi().alert('Логин: ' + u.login + '\nКод: ' + code +
+    '\n\nПередайте код человеку. На сайте: Вход, затем «Забыли пароль?». Код сработает один раз.');
+}
+
+function menuGeminiKey() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt('Ключ Gemini', 'Вставьте ключ из Google AI Studio. Он хранится в свойствах скрипта, не в таблице.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() === ui.Button.OK && r.getResponseText().trim()) {
+    PropertiesService.getScriptProperties().setProperty('GEMINI_KEY', r.getResponseText().trim());
+  }
+}
+
+function toggle_(sheetName, col) {
+  const s = selected_(sheetName);
+  const cell = s.sheet.getRange(s.row, col);
+  cell.setValue(cell.getDisplayValue() === 'yes' ? 'no' : 'yes');
+}
+function menuToggleAi() { toggle_('users', 7); }
+function menuToggleBlock() { toggle_('users', 8); }
+function menuHideTest() {
+  const s = selected_('tests');
+  s.sheet.getRange(s.row, 8).setValue('hidden');
+  dropCache_(s.sheet.getRange(s.row, 1).getDisplayValue());
+}
+
+/* ================= Приём запросов ================= */
+
+const ACTIONS = {
+  register: register_, login: login_, recover: recover_, list: list_, getTest: getTest_,
+  me: needUser_(function (q, u) { return { user: self_(u) }; }),
+  changePassword: needUser_(changePassword_),
+  myTests: needUser_(myTests_), saveTest: needUser_(saveTest_), deleteTest: needUser_(deleteTest_),
+  setPublic: needUser_(setPublic_), report: needUser_(report_),
+  saves: needUser_(saves_), putSave: needUser_(putSave_), deleteSave: needUser_(deleteSave_),
+  generate: needUser_(generate_)
+};
+
+function doGet() {
+  return json_({ ok: true, name: 'oina' });
+}
+
+function doPost(e) {
+  try {
+    const q = JSON.parse(e.postData.contents);
+    if (!Object.prototype.hasOwnProperty.call(ACTIONS, q.action)) fail_('unknown');
+    const out = ACTIONS[q.action](q) || {};
+    out.ok = true;
+    return json_(out);
+  } catch (err) {
+    if (err && err.code) return json_({ ok: false, code: err.code });
+    console.error(err && err.stack || err);
+    return json_({ ok: false, code: 'server' });
+  }
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+function fail_(code) { const e = new Error(code); e.code = code; throw e; }
+
+/** Владелец всегда берётся из подписанного токена, а не из данных запроса. */
+function needUser_(fn) {
+  return function (q) { return fn(q, auth_(q) || fail_('auth')); };
+}
+
+function locked_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) fail_('busy');
+  try {
+    const r = fn();
+    SpreadsheetApp.flush();
+    return r;
+  } finally { lock.releaseLock(); }
+}
+
+/* ================= Люди ================= */
+
+function users_() {
+  return rows_('users').map(function (r, i) {
+    return { row: i + 2, id: r[0], login: r[1], name: r[2].trim(), salt: r[3], hash: r[4], reset: r[5],
+      ai: r[6] === 'yes', blocked: r[7] === 'yes' };
+  });
+}
+function byLogin_(login) {
+  return users_().filter(function (u) { return u.login === login; })[0] || null;
+}
+function self_(u) { return { id: u.id, login: u.login, name: u.name, ai: u.ai }; }
+
+function cleanLogin_(s) {
+  const login = String(s || '').trim().toLowerCase();
+  if (!/^[a-z][a-z0-9._-]{2,29}$/.test(login)) fail_('login_format');
+  return login;
+}
+/** Пароль сюда не приходит: браузер присылает ключ, полученный из него через PBKDF2. */
+function cleanKey_(s) {
+  if (!/^[0-9a-f]{64}$/.test(String(s || ''))) fail_('bad_request');
+  return s;
+}
+
+function register_(q) {
+  const login = cleanLogin_(q.login);
+  const key = cleanKey_(q.key);
+  const name = text_(q.name, 60);
+  if (name.length < 2) fail_('name_format');
+  return locked_(function () {
+    const all = users_();
+    if (all.some(function (u) { return u.login === login; })) fail_('login_taken');
+    spend_('reg', 'all', MAX_REG_DAY, MAX_REG_DAY, 'reg_limit');
+    const taken = all.map(function (u) { return u.id; });
+    const id = newId_('U-', taken);
+    const salt = Utilities.getUuid();
+    const u = { id: id, login: login, name: name, salt: salt, hash: hmac_(salt + ':' + key), ai: false };
+    append_('users', [id, login, cell_(name), salt, u.hash, '', 'no', 'no', new Date().toISOString()]);
+    return { token: token_(u), user: self_(u) };
+  });
+}
+
+function login_(q) {
+  const login = cleanLogin_(q.login);
+  const key = cleanKey_(q.key);
+  guard_(login);
+  const u = byLogin_(login);
+  if (!u || hmac_(u.salt + ':' + key) !== u.hash) { miss_(login); fail_('bad_login'); }
+  if (u.blocked) fail_('blocked');
+  CacheService.getScriptCache().remove('f:' + login);
+  return { token: token_(u), user: self_(u) };
+}
+
+function recover_(q) {
+  const login = cleanLogin_(q.login);
+  const key = cleanKey_(q.key);
+  guard_(login);
+  return locked_(function () {
+    const u = byLogin_(login);
+    const code = String(q.code || '').trim().toLowerCase();
+    if (!u || !u.reset || hmac_('reset:' + u.id + ':' + code) !== u.reset) { miss_(login); fail_('bad_code'); }
+    return setKey_(u, key);
+  });
+}
+
+function changePassword_(q, u) {
+  guard_(u.login);
+  if (hmac_(u.salt + ':' + cleanKey_(q.old)) !== u.hash) { miss_(u.login); fail_('bad_old'); }
+  return locked_(function () { return setKey_(byLogin_(u.login), cleanKey_(q.key)); });
+}
+
+function setKey_(u, key) {
+  u.salt = Utilities.getUuid();
+  u.hash = hmac_(u.salt + ':' + key);
+  sheet_('users').getRange(u.row, 4, 1, 3).setValues([[u.salt, u.hash, '']]);
+  return { token: token_(u), user: self_(u) };
+}
+
+function guard_(login) {
+  if (Number(CacheService.getScriptCache().get('f:' + login) || 0) >= 10) fail_('too_many');
+}
+function miss_(login) {
+  const c = CacheService.getScriptCache();
+  c.put('f:' + login, String(Number(c.get('f:' + login) || 0) + 1), 300);
+}
+
+/* Токен: id.срок.подпись. В подписи участвует хэш пароля, поэтому смена пароля закрывает старые входы. */
+function token_(u) {
+  const body = u.id + '.' + (Date.now() + TOKEN_DAYS * 86400000);
+  return body + '.' + hmac_('t:' + body + ':' + u.hash);
+}
+function auth_(q) {
+  const p = String(q.token || '').split('.');
+  if (p.length !== 3 || !(Number(p[1]) > Date.now())) return null;
+  const u = users_().filter(function (x) { return x.id === p[0]; })[0];
+  if (!u || u.blocked) return null;
+  return hmac_('t:' + p[0] + '.' + p[1] + ':' + u.hash) === p[2] ? u : null;
+}
+
+/* ================= Тесты ================= */
+
+function metas_() {
+  const sheet = sheet_('tests');
+  const n = sheet.getLastRow() - 1;
+  if (n < 1) return [];
+  return sheet.getRange(2, 1, n, META).getDisplayValues().map(function (r, i) {
+    return { row: i + 2, id: r[0], owner: r[1], title: r[2].trim(), subject: r[3], grade: r[4], lang: r[5],
+      questions: Number(r[6]) || 0, public: r[7], reports: Number(r[8]) || 0, created: r[9], updated: r[10] };
+  }).filter(function (t) { return t.id; });
+}
+function card_(t, names) {
+  return { id: t.id, owner: t.owner, author: names[t.owner] || '', title: t.title, subject: t.subject,
+    grade: t.grade, lang: t.lang, questions: t.questions, public: t.public, updated: t.updated };
+}
+function names_() {
+  const m = {};
+  users_().forEach(function (u) { m[u.id] = u.name; });
+  return m;
+}
+
+function list_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('list');
+  if (hit) return { tests: JSON.parse(hit) };
+  const names = names_();
+  const tests = metas_().filter(function (t) { return t.public === 'yes'; })
+    .sort(function (a, b) { return a.updated < b.updated ? 1 : -1; })
+    .slice(0, 500).map(function (t) { return card_(t, names); });
+  putCache_('list', tests, 60);
+  return { tests: tests };
+}
+
+function myTests_(q, u) {
+  const names = {};
+  names[u.id] = u.name;
+  return { tests: metas_().filter(function (t) { return t.owner === u.id; })
+    .sort(function (a, b) { return a.updated < b.updated ? 1 : -1; })
+    .map(function (t) { return card_(t, names); }) };
+}
+
+function getTest_(q) {
+  const id = String(q.id || '');
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('t:' + id);
+  if (hit) return JSON.parse(hit); // в кэше только публичные
+  const t = metas_().filter(function (x) { return x.id === id; })[0] || fail_('not_found');
+  if (t.public !== 'yes') {
+    const u = auth_(q);
+    if (!u || u.id !== t.owner) fail_('not_found');
+  }
+  const r = sheet_('tests').getRange(t.row, 1, 1, META + PARTS).getValues()[0];
+  if (r[0] !== id) fail_('busy'); // строка сдвинулась, пока читали
+  const out = { card: card_(t, names_()), test: JSON.parse(r.slice(META).map(function (s) {
+    return String(s).slice(1);
+  }).join('')) };
+  if (t.public === 'yes') putCache_('t:' + id, out, 300);
+  return out;
+}
+
+/** Приводит присланный тест к одному виду. Лишние поля отбрасываются. */
+function cleanTest_(x) {
+  if (!x || typeof x !== 'object') fail_('bad_test');
+  const t = {
+    format: 'oina-test', version: 1,
+    title: text_(x.title, 120), description: text_(x.description, 500),
+    subject: SUBJECTS.indexOf(x.subject) >= 0 ? x.subject : 'other',
+    grade: /^([1-9]|1[01])$/.test(String(x.grade)) ? String(x.grade) : '',
+    lang: ['kk', 'ru', 'en'].indexOf(x.lang) >= 0 ? x.lang : 'kk',
+    questions: [], pairs: []
+  };
+  if (!t.title) fail_('no_title');
+  (Array.isArray(x.questions) ? x.questions : []).slice(0, 300).forEach(function (q) {
+    if (!q) return;
+    const src = Array.isArray(q.options) ? q.options.slice(0, 6) : [];
+    const right = text_(src[q.correct], 300);
+    const options = src.map(function (o) { return text_(o, 300); })
+      .filter(function (o, i, a) { return o && a.indexOf(o) === i; });
+    const text = text_(q.text, 1000);
+    if (text && right && options.length >= 2) {
+      t.questions.push({ text: text, options: options, correct: options.indexOf(right), explanation: text_(q.explanation, 1000) });
+    }
+  });
+  (Array.isArray(x.pairs) ? x.pairs : []).slice(0, 200).forEach(function (p) {
+    const left = text_(p && p.left, 300), right = text_(p && p.right, 300);
+    if (left && right) t.pairs.push({ left: left, right: right });
+  });
+  if (!t.questions.length && t.pairs.length < 2) fail_('empty_test');
+  return t;
+}
+
+function saveTest_(q, u) {
+  const test = cleanTest_(q.test);
+  const raw = JSON.stringify(test);
+  if (raw.length > CHUNK * PARTS) fail_('too_big');
+  const parts = [];
+  // Знак ~ в начале не даёт таблице принять кусок за формулу или число
+  for (let i = 0; i < PARTS; i++) parts.push(i * CHUNK < raw.length ? '~' + raw.substr(i * CHUNK, CHUNK) : '');
+  return locked_(function () {
+    const all = metas_();
+    const now = new Date().toISOString();
+    let t = null;
+    if (q.id) {
+      t = all.filter(function (x) { return x.id === q.id && x.owner === u.id; })[0] || fail_('not_found');
+    } else if (all.filter(function (x) { return x.owner === u.id; }).length >= MAX_TESTS) fail_('tests_limit');
+    const id = t ? t.id : newId_('T-', all.map(function (x) { return x.id; }));
+    const pub = t && t.public === 'hidden' ? 'hidden' : (q.public ? 'yes' : 'no');
+    const row = [id, u.id, cell_(test.title), test.subject, test.grade, test.lang,
+      String(test.questions.length || test.pairs.length), pub, String(t ? t.reports : 0), t ? t.created : now, now].concat(parts);
+    if (t) sheet_('tests').getRange(t.row, 1, 1, row.length).setValues([row]);
+    else append_('tests', row);
+    dropCache_(id);
+    return { id: id, public: pub };
+  });
+}
+
+function owned_(q, u) {
+  return metas_().filter(function (t) { return t.id === q.id && t.owner === u.id; })[0] || fail_('not_found');
+}
+function setPublic_(q, u) {
+  return locked_(function () {
+    const t = owned_(q, u);
+    if (t.public === 'hidden') fail_('hidden');
+    const v = q.public ? 'yes' : 'no';
+    sheet_('tests').getRange(t.row, 8).setValue(v);
+    dropCache_(t.id);
+    return { public: v };
+  });
+}
+function deleteTest_(q, u) {
+  locked_(function () {
+    const t = owned_(q, u);
+    sheet_('tests').deleteRow(t.row);
+    dropCache_(t.id);
+  });
+}
+function report_(q, u) {
+  locked_(function () {
+    const c = CacheService.getScriptCache();
+    const k = 'rep:' + u.id + ':' + String(q.id).slice(0, 20);
+    if (c.get(k)) return;
+    const t = metas_().filter(function (x) { return x.id === q.id && x.public === 'yes'; })[0] || fail_('not_found');
+    sheet_('tests').getRange(t.row, 9).setValue(String(t.reports + 1));
+    c.put(k, '1', 21600);
+  });
+}
+
+/* ================= Сохранения ================= */
+
+function saveRows_() {
+  return rows_('saves').map(function (r, i) {
+    return { row: i + 2, user: r[0], test: r[1], mode: r[2], best: Number(r[3]) || 0, last: Number(r[4]) || 0,
+      games: Number(r[5]) || 0, state: r[6], updated: r[7] };
+  });
+}
+function saves_(q, u) {
+  const names = names_(), seen = {};
+  metas_().forEach(function (t) { if (t.public === 'yes' || t.owner === u.id) seen[t.id] = card_(t, names); });
+  return { saves: saveRows_().filter(function (s) { return s.user === u.id && seen[s.test]; })
+    .sort(function (a, b) { return a.updated < b.updated ? 1 : -1; })
+    .map(function (s) {
+      return { card: seen[s.test], mode: s.mode, best: s.best, last: s.last, games: s.games,
+        state: s.state ? JSON.parse(s.state) : null, updated: s.updated };
+    }) };
+}
+function putSave_(q, u) {
+  if (MODES.indexOf(q.mode) < 0) fail_('bad_request');
+  const state = q.state && typeof q.state === 'object' ? JSON.stringify(q.state) : '';
+  if (state.length > 20000) fail_('too_big');
+  const score = Math.max(0, Math.min(1e6, Math.round(Number(q.score)) || 0));
+  return locked_(function () {
+    if (!metas_().some(function (t) { return t.id === q.test && (t.public === 'yes' || t.owner === u.id); })) fail_('not_found');
+    const s = saveRows_().filter(function (x) { return x.user === u.id && x.test === q.test && x.mode === q.mode; })[0];
+    const done = !state;
+    const best = Math.max(s ? s.best : 0, done ? score : 0);
+    const row = [u.id, q.test, q.mode, String(best), String(done ? score : (s ? s.last : 0)),
+      String((s ? s.games : 0) + (done ? 1 : 0)), state, new Date().toISOString()];
+    if (s) sheet_('saves').getRange(s.row, 1, 1, row.length).setValues([row]);
+    else append_('saves', row);
+    return { best: best };
+  });
+}
+function deleteSave_(q, u) {
+  locked_(function () {
+    const s = saveRows_().filter(function (x) { return x.user === u.id && x.test === q.test && x.mode === q.mode; })[0];
+    if (s) sheet_('saves').deleteRow(s.row);
+  });
+}
+
+/* ================= Генерация (Gemini) ================= */
+
+function generate_(q, u) {
+  if (!u.ai) fail_('ai_off');
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty('GEMINI_KEY') || fail_('ai_no_key');
+  const topic = text_(q.topic, 300);
+  if (topic.length < 3) fail_('no_topic');
+  const count = Math.max(5, Math.min(30, Number(q.count) || 10));
+  const lang = { kk: 'Kazakh (Cyrillic)', ru: 'Russian', en: 'English' }[q.lang] || 'Kazakh (Cyrillic)';
+  const grade = /^([1-9]|1[01])$/.test(String(q.grade)) ? String(q.grade) : '';
+  locked_(function () { spend_('ai', u.id, AI_USER_DAY, AI_ALL_DAY, 'ai_limit'); });
+  const str = { type: 'STRING' };
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
+    (props.getProperty('GEMINI_MODEL') || 'gemini-3.5-flash-lite') + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': key },
+    payload: JSON.stringify({
+      systemInstruction: { parts: [{ text: 'You write accurate school quiz questions for teachers. Each question has exactly one correct answer and three plausible wrong ones of similar length. Never mark a doubtful answer as correct. Write every formula as LaTeX between single dollar signs and every fraction with \\frac. Pairs match a term, quantity or name with its short definition or formula; all left and right sides are unique.' }] },
+      contents: [{ role: 'user', parts: [{ text: 'Topic: ' + topic + '\nSubject: ' + text_(q.subject, 30) +
+        '\nSchool grade: ' + (grade || 'any') + '\nLanguage: ' + lang + '\nQuestions: ' + count + '\nPairs: ' + Math.min(12, count) }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: {
+        type: 'OBJECT', required: ['title', 'questions', 'pairs'], properties: {
+          title: str,
+          questions: { type: 'ARRAY', items: { type: 'OBJECT', required: ['text', 'correct', 'wrong', 'explanation'],
+            properties: { text: str, correct: str, wrong: { type: 'ARRAY', items: str }, explanation: str } } },
+          pairs: { type: 'ARRAY', items: { type: 'OBJECT', required: ['left', 'right'], properties: { left: str, right: str } } }
+        } } }
+    })
+  });
+  if (res.getResponseCode() !== 200) {
+    console.error('Gemini ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 500));
+    fail_(res.getResponseCode() === 429 ? 'ai_limit' : 'ai_error');
+  }
+  let g;
+  try {
+    g = JSON.parse(JSON.parse(res.getContentText()).candidates[0].content.parts
+      .map(function (p) { return p.text || ''; }).join(''));
+  } catch (err) { fail_('ai_error'); }
+  return { test: cleanTest_({
+    title: g.title || topic, subject: q.subject, grade: grade, lang: q.lang, pairs: g.pairs,
+    questions: (g.questions || []).map(function (x) {
+      const options = [x.correct].concat((x.wrong || []).slice(0, 3));
+      const at = Math.floor(Math.random() * options.length);
+      options[0] = options[at]; options[at] = x.correct;
+      return { text: x.text, options: options, correct: at, explanation: x.explanation };
+    })
+  }) };
+}
+
+/* ================= Служебное ================= */
+
+function sheet_(name) {
+  const s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!s) throw new Error('Нет листа ' + name + '. Меню Ойна, пункт «Подготовить листы».');
+  return s;
+}
+function rows_(name) {
+  const s = sheet_(name), n = s.getLastRow() - 1;
+  return n < 1 ? [] : s.getRange(2, 1, n, HEADS[name].length).getDisplayValues();
+}
+function append_(name, row) {
+  const s = sheet_(name), at = s.getLastRow() + 1;
+  if (at > s.getMaxRows()) s.insertRowsAfter(s.getMaxRows(), 200);
+  s.getRange(at, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+}
+function text_(s, max) {
+  return s === undefined || s === null ? '' : String(s).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
+}
+/** Текст человека не должен стать формулой в таблице. */
+function cell_(s) { return /^[=+\-@']/.test(s) ? ' ' + s : s; }
+
+function hmac_(text) {
+  const secret = PropertiesService.getScriptProperties().getProperty('SECRET');
+  if (!secret) throw new Error('Сначала запустите setup');
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(text, secret, Utilities.Charset.UTF_8)).replace(/=+$/, '');
+}
+function randomText_(n) {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid())
+    .slice(0, n).map(function (b) { return abc[b & 31]; }).join('');
+}
+function newId_(prefix, taken) {
+  let id;
+  do { id = prefix + randomText_(8).toUpperCase(); } while (taken.indexOf(id) >= 0);
+  return id;
+}
+/** Дневной счётчик. Вызывать внутри locked_. */
+function spend_(kind, who, maxOne, maxAll, code) {
+  const props = PropertiesService.getScriptProperties();
+  const day = Utilities.formatDate(new Date(), 'Asia/Almaty', 'yyyy-MM-dd');
+  let c = JSON.parse(props.getProperty('count_' + kind) || '{}');
+  if (c.day !== day) c = { day: day, all: 0, by: {} };
+  if (c.all >= maxAll || (c.by[who] || 0) >= maxOne) fail_(code);
+  c.all++;
+  c.by[who] = (c.by[who] || 0) + 1;
+  props.setProperty('count_' + kind, JSON.stringify(c));
+}
+function putCache_(key, value, sec) {
+  try { CacheService.getScriptCache().put(key, JSON.stringify(value), sec); } catch (err) { /* больше 100 КБ: работаем без кэша */ }
+}
+function dropCache_(id) { CacheService.getScriptCache().removeAll(['list', 't:' + id]); }
