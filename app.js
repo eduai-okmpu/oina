@@ -2,15 +2,13 @@
 /* ---------- основа ---------- */
 const $app = document.getElementById('app');
 const SUBJ = ['physics','math','informatics','chemistry','biology','geography','history','kazakh','russian','english','other'];
-const COLOR = { physics:'#1f3f8f', math:'#c33f35', informatics:'#1f7a5c', chemistry:'#7a3b78', biology:'#4a6b1c', geography:'#0f6a7d',
-  history:'#8a5200', kazakh:'#0f6a7d', russian:'#7a3b78', english:'#c33f35', other:'#41506b' };
-const MODE_C = { quiz:'#1f3f8f', pairs:'#f3b52f', race:'#c33f35' };
+const LETTERS = ['А', 'Ә', 'Б', 'В', 'Г', 'Ғ'];
 const store = {
   get(k) { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch { return null; } },
   set(k, v, keep) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); (keep ? localStorage : sessionStorage).setItem(k, v); } catch {} },
   del(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch {} }
 };
-let lang = store.get('oina_lang') === 'ru' ? 'ru' : 'kk';
+store.del('oina_lang');
 let user = null, token = store.get('oina_token');
 try { user = JSON.parse(store.get('oina_user')); } catch {}
 if (!token) user = null;
@@ -19,8 +17,7 @@ let stopGame = null;   // останавливает таймеры при ух�
 let view = 0;          // номер открытой страницы: ответы для старой страницы отбрасываются
 
 function t(k, ...a) {
-  const s = I18N[k] ? I18N[k][lang === 'ru' ? 1 : 0] : k;
-  return s.replace(/\{(\d)\}/g, (_, i) => a[i]);
+  return (I18N[k] || k).replace(/\{(\d)\}/g, (_, i) => a[i]);
 }
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -103,73 +100,17 @@ function saveFile(name, text, type) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/* ---------- рисунки: лунки и камешки тоғызқұмалақ ---------- */
-const NS = 'http://www.w3.org/2000/svg';
-function s(tag, a, ...kids) {
-  const e = document.createElementNS(NS, tag);
-  for (const k in a) if (k.startsWith('on')) e.addEventListener(k.slice(2), a[k]); else e.setAttribute(k, a[k]);
-  e.append(...kids); return e;
-}
-/** Обложка: один камешек на вопрос, до 45, по пять в лунке. */
-function cover(c) {
-  const color = COLOR[c.subject] || COLOR.other, svg = s('svg', { viewBox: '0 0 260 90', class: 'cover', 'aria-hidden': 'true' });
-  svg.append(s('rect', { width: 260, height: 90, fill: color }));
-  let seed = [...c.id].reduce((a, x) => a * 31 + x.charCodeAt(0) >>> 0, 7);
-  const spare = ['#f3b52f', '#fff', '#ff9b8c', '#a8dccb'].filter((_, i) => i !== seed % 4);
-  let left = Math.min(45, c.questions);
-  for (let p = 0; p < 9; p++) {
-    const x = 26 + p * 26;
-    svg.append(s('rect', { x: x - 10, y: 11, width: 20, height: 68, rx: 10, fill: '#000', opacity: .24 }));
-    for (let i = 0; i < 5 && left > 0; i++, left--) {
-      seed = seed * 1103515245 + 12345 >>> 0;
-      svg.append(s('circle', { cx: x, cy: 69 - i * 12, r: 5.4, fill: spare[(seed >>> 16) % 3] }));
-    }
-  }
-  return svg;
-}
-/** Доска на главной: по лунке можно нажать, и камешки разойдутся, как в настоящей игре. */
-function board() {
-  const pits = Array(18).fill(9), cols = ['#f3b52f', '#fff', '#ff9b8c', '#a8dccb'];
-  const svg = s('svg', { viewBox: '0 0 560 250', class: 'board', 'aria-hidden': 'true' });
-  const at = i => i < 9 ? [38 + i * 60.5, 186] : [38 + (17 - i) * 60.5, 64];
-  function draw() {
-    svg.replaceChildren(s('rect', { width: 560, height: 250, rx: 18, fill: '#2f55b5' }), ...pits.map((n, i) => {
-      const [x, y] = at(i);
-      const g = s('g', { class: 'pit', onclick: () => sow(i) }, s('ellipse', { cx: x, cy: y, rx: 25, ry: 52, fill: '#16306f' }));
-      for (let k = 0; k < Math.min(n, 18); k++) {
-        g.append(s('circle', { cx: x - 8 + (k % 2) * 16, cy: y + 36 - Math.floor(k / 2) * (n > 10 ? 9 : 17), r: 7, fill: cols[(i * 5 + k * 3 + (k >> 2)) % 4] }));
-      }
-      return g;
-    }));
-  }
-  function sow(i) {
-    let n = pits[i];
-    if (!n) return;
-    pits[i] = 0;
-    if (n > 1) { pits[i] = 1; n--; }
-    while (n--) { i = (i + 1) % 18; pits[i]++; }
-    draw();
-  }
-  draw();
-  return svg;
-}
-
 /* ---------- шапка и маршруты ---------- */
 function drawTop() {
   const p = location.hash.slice(2).split('/')[0];
   const a = (to, k) => h('a', { href: '#/' + to, 'aria-current': p === to ? 'page' : null }, t(k));
-  document.documentElement.lang = lang;
-  const mark = s('svg', { viewBox: '0 0 32 32', 'aria-hidden': 'true' }, s('circle', { cx: 10, cy: 10, r: 6, fill: '#f3b52f' }),
-    s('circle', { cx: 23, cy: 11, r: 6, fill: '#fff' }), s('circle', { cx: 16, cy: 23, r: 6, fill: '#ff9b8c' }));
+  const mark = s('svg', { viewBox: '0 0 34 34', 'aria-hidden': 'true' }, s('rect', { width: 34, height: 34, rx: 9, fill: '#00594f' }),
+    s('circle', { cx: 11.5, cy: 11.5, r: 4.7, fill: SUN }), s('circle', { cx: 22.5, cy: 11.5, r: 4.7, fill: WHITE }), s('circle', { cx: 17, cy: 22.5, r: 4.7, fill: CORAL }));
   document.getElementById('top').replaceChildren(h('div', { cls: 'wrap' },
     h('a', { cls: 'logo', href: '#/' }, mark, 'Ойна'),
     h('nav', {}, a('', 'catalog'), user && a('my', 'mine'), user && a('saves', 'saves')),
     h('div', { cls: 'who' },
-      h('button', { type: 'button', lang: lang === 'ru' ? 'kk' : 'ru', onclick: () => {
-        if (stopGame) return toast(lang === 'ru' ? 'Сначала закончите игру' : 'Алдымен ойынды аяқтаңыз');
-        lang = lang === 'ru' ? 'kk' : 'ru'; store.set('oina_lang', lang, true); route();
-      } }, lang === 'ru' ? 'Қазақша' : 'Русский'),
-      user ? h('a', { href: '#/account' }, user.name.length > 16 ? user.name.slice(0, 15) + '…' : user.name) : h('a', { href: '#/login' }, t('enter')))));
+      user ? h('a', { href: '#/account' }, user.name.length > 16 ? user.name.slice(0, 15) + '…' : user.name) : [h('a', { href: '#/login' }, t('enter')), h('a', { cls: 'btn sm', href: '#/register' }, t('register'))])));
 }
 const PAGES = { '': home, my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage };
 const PRIVATE = ['my', 'saves', 'account', 'new', 'edit'];
@@ -180,6 +121,7 @@ async function route() {
   let [p, ...rest] = location.hash.slice(2).split('/');
   if (!Object.hasOwn(PAGES, p)) p = '';
   if (PRIVATE.includes(p) && !user) { afterLogin = location.hash.slice(2); return go('login'); }
+  document.body.classList.toggle('playing', p === 'play');
   drawTop();
   $app.replaceChildren(h('p', { cls: 'load' }, t('loading')));
   document.title = 'Ойна';
@@ -197,9 +139,31 @@ addEventListener('beforeunload', e => { if (draft && draft.dirty) e.preventDefau
 const size = c => t('nQ', c.questions);
 function cardEl(c, tools) {
   return h('article', { cls: 'card' },
-    h('a', { href: '#/test/' + c.id }, cover(c), h('div', { cls: 'body' }, h('h3', {}, rich(c.title)),
-      h('p', {}, t('s_' + c.subject) + (c.grade ? ', ' + t('gr', c.grade) : '')), h('p', { cls: 'hint' }, size(c)),
-      !tools && h('p', { cls: 'hint by' }, t('author', c.author)))), tools);
+    h('a', { href: '#/test/' + c.id }, cover(c.subject, c.id), h('h3', {}, rich(c.title)),
+      h('p', {}, [t('s_' + c.subject), c.grade && t('gr', c.grade), size(c)].filter(Boolean).join(', ')),
+      !tools && h('p', { cls: 'hint' }, c.author)), tools);
+}
+/** Басты беттегі тірі сұрақ */
+const TRY = [
+  ['Күш қандай бірлікпен өлшенеді?', ['Ньютон', 'Джоуль', 'Ватт', 'Паскаль']],
+  ['Тығыздық формуласы қайсы?', ['$\\frac{m}{V}$', '$\\frac{V}{m}$', '$mV$', '$m+V$']],
+  ['Су қандай элементтерден тұрады?', ['Сутек пен оттек', 'Көміртек пен оттек', 'Азот пен сутек', 'Гелий мен оттек']],
+  ['$\\sin 30^\\circ$ неге тең?', ['$\\frac{1}{2}$', '$\\frac{\\sqrt{3}}{2}$', '$1$', '$0$']]
+];
+let tryAt = 0;
+function tryBox() {
+  const box = h('section', { cls: 'try', 'aria-label': t('tryQ') });
+  const draw = () => {
+    const [q, o] = TRY[tryAt % TRY.length], say = h('p', { cls: 'say', role: 'status' }, t('tryQ'));
+    const bs = shuffle(o).map((v, k) => { const b = h('button', { type: 'button', cls: 'ans a' + k, onclick: () => {
+      bs.forEach(z => { z.disabled = true; z.classList.add(z.v === o[0] ? 'right' : z === b ? 'wrong' : 'dim'); });
+      say.textContent = v === o[0] ? t('right_') : t('wrong_').split('.')[0] + '.';
+      tryAt++; say.append(' ', h('button', { type: 'button', cls: 'linkish', onclick: () => { draw(); box.querySelector('.ans').focus({ preventScroll: true }); } }, t('tryNext')));
+    } }, h('b', {}, LETTERS[k]), rich(v)); b.v = v; return b; });
+    box.replaceChildren(say, h('p', { cls: 'try-q' }, rich(q)), h('div', { cls: 'answers' }, bs));
+  };
+  draw();
+  return box;
 }
 const subjectSelect = (v, all) => h('select', {}, all && h('option', { value: '' }, t('allSubj')),
   SUBJ.map(x => h('option', { value: x, selected: x === v }, t('s_' + x))));
@@ -208,12 +172,15 @@ const gradeSelect = (v, empty) => h('select', {}, h('option', { value: '' }, t(e
 
 async function home(show) {
   const find = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search') });
-  const subj = subjectSelect('', true), gr = gradeSelect('', 'allGr');
-  subj.setAttribute('aria-label', t('subject')); gr.setAttribute('aria-label', t('grade'));
+  const gr = gradeSelect('', 'allGr'), count = h('span', { cls: 'hint' });
+  let subj = '';
+  const chips = h('div', { cls: 'chips', role: 'group', 'aria-label': t('subject') });
+  gr.setAttribute('aria-label', t('grade'));
   const out = h('div', {}, h('p', { cls: 'load' }, t('loading')));
-  show(h('section', { cls: 'hero' }, h('div', { cls: 'wrap' },
-    h('div', {}, h('h1', {}, t('heroT')), h('p', {}, t('heroP')), link(t('create'), 'new', 'warm')), board())),
-    h('div', { cls: 'wrap' }, h('div', { cls: 'filters' }, find, subj, gr), out));
+  show(h('div', { cls: 'wrap' }, h('div', { cls: 'mosaic' },
+    h('section', { cls: 'hero' }, h('h1', {}, t('heroT')), h('p', {}, t('heroP')), link(t('create'), 'new', 'sun big')), tryBox(),
+    ['quiz', 'pairs', 'race'].map(m => h('section', { cls: 'kind ' + m }, modeArt(m), h('div', {}, h('h2', {}, t(m)), h('p', {}, t(m + 'P')))))),
+  h('div', { cls: 'cat-head' }, h('h2', {}, t('catalog'), ' ', count), h('div', { cls: 'filters' }, find, gr)), chips, out));
   let tests;
   const load = async () => {
     try { tests = (await api('list')).tests; draw(); }
@@ -223,11 +190,15 @@ async function home(show) {
     if (!tests) return;
     const w = find.value.trim().toLowerCase();
     const l = tests.filter(c => (!w || (c.title + ' ' + c.author + ' ' + c.owner + ' ' + c.id).toLowerCase().includes(w)) &&
-      (!subj.value || c.subject === subj.value) && (!gr.value || c.grade === gr.value));
+      (!subj || c.subject === subj) && (!gr.value || c.grade === gr.value));
+    count.textContent = tests.length ? t('found', l.length) : '';
+    const have = SUBJ.filter(z => tests.some(c => c.subject === z));
+    chips.replaceChildren(...(have.length > 1 ? ['', ...have] : []).map(z => h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(z === subj), style: '--c:' + (COLOR[z] || '#10302c'),
+      onclick: () => { subj = z; draw(); chips.querySelector('[aria-pressed=true]').focus(); } }, t(z ? 's_' + z : 'allSubj'))));
     out.replaceChildren(l.length ? h('div', { cls: 'grid' }, l.map(c => cardEl(c)))
       : h('div', { cls: 'empty' }, h('p', {}, t(tests.length ? 'notFoundList' : 'noTests')), !tests.length && link(t('create'), 'new')));
   };
-  find.oninput = subj.onchange = gr.onchange = draw;
+  find.oninput = gr.onchange = draw;
   await load();
 }
 
@@ -235,7 +206,8 @@ async function home(show) {
 function field(label, props, hint) { const i = h('input', props); return [h('label', {}, label, i, hint && h('span', { cls: 'hint' }, hint)), i]; }
 function formPage(show, title, kids, button, submit, foot) {
   const err = h('p', { cls: 'err', role: 'alert' }), b = h('button', { cls: 'btn' }, button);
-  show(h('div', { cls: 'wrap page' }, h('form', { cls: 'panel form', onsubmit: async e => {
+  const side = h('div', { cls: 'side' }, cover(['math', 'kazakh', 'physics', 'history'][title.length % 4], title));
+  show(h('div', { cls: 'wrap auth' }, side, h('form', { cls: 'form', onsubmit: async e => {
     e.preventDefault(); err.textContent = ''; b.disabled = true; b.textContent = t('wait');
     try { await submit(); } catch (x) { if (!x.code) console.error(x); err.textContent = errText(x); }
     b.disabled = false; b.textContent = button;
@@ -249,7 +221,7 @@ function loginPage(show) {
   const [l, li] = field(t('login'), loginProps);
   const [p, pi] = field(t('password'), { type: 'password', autocomplete: 'current-password', required: true });
   const [r, ri] = rememberBox();
-  formPage(show, t('enter'), [l, p, r], t('enter'), async () => {
+  formPage(show, t('enterT'), [l, p, r], t('enter'), async () => {
     signIn(await api('login', { login: li.value, key: await passKey(li.value, pi.value) }), ri.checked); enterDone();
   }, [h('a', { href: '#/recover' }, t('forgot')), h('p', {}, t('noAcc') + ' ', h('a', { href: '#/register' }, t('register')))]);
 }
@@ -258,7 +230,7 @@ function registerPage(show) {
   const [l, li] = field(t('login'), loginProps, t('loginHint'));
   const [p, pi] = field(t('password'), { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }, t('passHint'));
   const [r, ri] = rememberBox();
-  formPage(show, t('register'), [n, l, p, r], t('register'), async () => {
+  formPage(show, t('regT'), [h('p', {}, t('regP')), n, l, p, r], t('register'), async () => {
     if (!/^[a-z][a-z0-9._-]{2,29}$/i.test(li.value.trim())) throw fail('login_format');
     signIn(await api('register', { name: ni.value, login: li.value, key: await passKey(li.value, pi.value) }), ri.checked);
     toast(t('welcome', user.id)); enterDone();
@@ -304,7 +276,7 @@ function pubBtn(c, done) {
 async function my(show) {
   const { tests } = await api('myTests');
   const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('mine')), link(t('create'), 'new')),
-    tests.length ? h('div', { cls: 'grid' }, tests.map(c => cardEl(c, h('div', { cls: 'tools' }, h('div', { style: 'flex-basis:100%' }, pubTag(c)),
+    tests.length ? h('div', { cls: 'grid' }, tests.map(c => cardEl(c, h('div', { cls: 'tools' }, h('div', { cls: 'full' }, pubTag(c)),
       link(t('edit'), 'edit/' + c.id, 'sm'), pubBtn(c, draw), delBtn(async () => {
         await api('deleteTest', { id: c.id }); tests.splice(tests.indexOf(c), 1); toast(t('deleted')); draw();
       })))))
@@ -316,7 +288,7 @@ async function my(show) {
 async function savesPage(show) {
   const { saves } = await api('saves');
   const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves'))),
-    saves.length ? saves.map(x => h('div', { cls: 'sv', style: '--c:' + (COLOR[x.card.subject] || COLOR.other) },
+    saves.length ? saves.map(x => h('div', { cls: 'sv' }, cover(x.card.subject, x.card.id),
       h('div', {}, h('h3', {}, rich(x.card.title)), h('p', {}, t(x.mode) + ' ', x.state && h('span', { cls: 'tag on' }, t('unfinished'))),
         x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
       h('div', { cls: 'row' }, x.state ? link(t('cont'), `play/${x.card.id}/${x.mode}/go`, 'sm') : link(t('again'), 'test/' + x.card.id, 'line sm'),
@@ -337,26 +309,27 @@ async function testPage(show, id) {
   document.title = test.title + ' | Ойна';
   const own = user && user.id === card.owner, n = test.questions.length;
   const pick = (mode, label, list) => { const x = h('select', { onchange: () => opts[mode] = x.value }, list.map(([v, l]) => h('option', { value: v, selected: v === opts[mode] }, l))); return h('label', {}, label, x); };
-  const mode = (m, ok, why, extra) => h('div', { cls: 'panel mode', style: '--c:' + MODE_C[m] }, h('h3', {}, t(m)), h('p', {}, t(m + 'P')), extra,
+  const mode = (m, ok, why, extra) => h('section', { cls: 'kind mode ' + m }, modeArt(m), h('h3', {}, t(m)), h('p', {}, t(m + 'P')), extra,
     ok ? link(t('start'), `play/${id}/${m}`) : h('p', { cls: 'hint' }, why));
   const rep = btn(t('report'), () => user ? busy(rep, async () => { await api('report', { id }); toast(t('reported')); }) : go('login'), 'line sm');
   show(h('div', { cls: 'wrap page' },
-    h('div', { cls: 'test-top', style: 'background:' + (COLOR[card.subject] || COLOR.other) }, h('h1', {}, rich(test.title)),
-      h('p', {}, t('s_' + card.subject) + (card.grade ? ', ' + t('gr', card.grade) : '') + '. ' + (n ? t('nQ', n) : t('nP', test.pairs.length))),
-      test.description && h('p', {}, rich(test.description)), h('p', {}, t('author', card.author) + ' (' + card.owner + ')')),
+    h('div', { cls: 'test-top', style: '--c:' + (COLOR[card.subject] || COLOR.other) }, h('div', { cls: 'tt' }, h('h1', {}, rich(test.title)),
+      test.description && h('p', {}, rich(test.description)),
+      h('p', {}, [t('s_' + card.subject), card.grade && t('gr', card.grade), n ? t('nQ', n) : t('nP', test.pairs.length)].filter(Boolean).join(', ')),
+      h('p', {}, t('author', card.author) + ' (' + card.owner + ')')), cover(card.subject, id)),
     h('h2', {}, t('modesT')),
     h('div', { cls: 'modes' },
       mode('quiz', n >= 1, t('fewQ', 1), pick('quiz', t('time'), [['10', t('sec', 10)], ['20', t('sec', 20)], ['40', t('sec', 40)], ['0', t('noTime')]])),
       mode('pairs', pairsOf(test).length >= 2, t('fewP')),
       mode('race', n >= 4, t('fewQ', 4), pick('race', t('teams'), [['2', '2'], ['3', '3'], ['4', '4']]))),
-    h('div', { cls: 'row' }, own && link(t('edit'), 'edit/' + id, 'sm'), card.public === 'yes' && btn(t('copyLink'), () => copy(location.href), 'line sm'),
+    h('div', { cls: 'row foot' }, own && link(t('edit'), 'edit/' + id, 'sm'), card.public === 'yes' && btn(t('copyLink'), () => copy(location.href), 'line sm'),
       !own && btn(t('makeCopy'), () => { draft = { id: '', test, public: false, dirty: true }; go('edit'); }, 'line sm'),
       btn(t('download'), () => saveFile(id + '.json', JSON.stringify(test, null, 2), 'application/json'), 'line sm'), !own && rep)));
 }
 
 /* ---------- создание ---------- */
 const blankQ = () => ({ text: '', options: ['', '', '', ''], correct: 0, explanation: '' });
-const blank = () => ({ title: '', description: '', subject: 'physics', grade: '', lang, questions: [blankQ()], pairs: [] });
+const blank = () => ({ title: '', description: '', subject: 'physics', grade: '', lang: 'kk', questions: [blankQ()], pairs: [] });
 function openDraft(test) { draft = { id: '', test: Object.assign(blank(), test), public: false, dirty: true }; go('edit'); }
 
 function newPage(show) {
@@ -366,27 +339,26 @@ function newPage(show) {
   } });
   const [tp, ti] = field(t('topic'), { maxlength: 300 });
   const sj = subjectSelect('physics'), gr = gradeSelect('', 'anyGr');
-  const ln = h('select', {}, [['kk', 'Қазақша'], ['ru', 'Русский'], ['en', 'English']].map(([v, l]) => h('option', { value: v, selected: v === lang }, l)));
+  const ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
   const cn = h('select', {}, [5, 10, 15, 20, 30].map(x => h('option', { value: String(x), selected: x === 10 }, String(x))));
   const ask = () => ({ topic: ti.value.trim(), subject: sj.value, grade: gr.value, lang: ln.value, count: Number(cn.value) });
   const need = () => { if (ti.value.trim().length < 3) { toast(t('e_no_topic')); ti.focus(); return false; } return true; };
   const answer = h('textarea', {});
   const gen = btn(t('generate'), () => need() && busy(gen, async () => openDraft((await api('generate', ask())).test), t('generating')));
   show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('newT'))), h('div', { cls: 'ways' },
-    h('section', { cls: 'panel' }, h('h2', {}, t('byAi')), h('p', {}, t(user.ai ? 'byAiP' : 'aiOff')), tp,
-      h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('lang'), ln), h('label', {}, t('count'), cn)),
+    h('section', { cls: 'way ai' }, h('h2', {}, t('byAi')), h('p', {}, t(user.ai ? 'byAiP' : 'aiOff')), tp,
+      h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln), h('label', {}, t('count'), cn)),
       user.ai ? gen : [btn(t('copyPrompt'), () => need() && copy(prompt_(ask())), 'line'), h('label', {}, t('pasteAns'), answer),
         btn(t('openAns'), () => { try { openDraft(fromJson(answer.value)); } catch (e) { toast(t('e_bad_test')); } })]),
-    h('section', { cls: 'panel' }, h('h2', {}, t('fromFile')), h('p', {}, t('fromFileP')), file, h('button', { type: 'button', cls: 'linkish', style: 'text-align:left', onclick: () =>
-      saveFile('oina-ulgi.csv', '\ufeff' + (lang === 'ru' ? 'Вопрос;Верный ответ;Неверный 1;Неверный 2;Неверный 3;Неверный 4;Пояснение\r\nВ каких единицах измеряют силу?;Ньютон;Джоуль;Ватт;Паскаль;;Единица названа в честь Исаака Ньютона'
-        : 'Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған'), 'text/csv') }, t('template')),
+    h('section', { cls: 'way file' }, h('h2', {}, t('fromFile')), h('p', {}, t('fromFileP')), file, h('button', { type: 'button', cls: 'linkish', style: 'text-align:left', onclick: () =>
+      saveFile('oina-ulgi.csv', '\ufeff' + ('Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған'), 'text/csv') }, t('template')),
       btn(t('choose'), () => file.click())),
-    h('section', { cls: 'panel' }, h('h2', {}, t('byHand')), h('p', {}, t('byHandP')), btn(t('openForm'), () => { if (!draft || draft.id || !draft.dirty) draft = { id: '', test: blank(), public: false }; go('edit'); })))));
+    h('section', { cls: 'way hand' }, h('h2', {}, t('byHand')), h('p', {}, t('byHandP')), btn(t('openForm'), () => { if (!draft || draft.id || !draft.dirty) draft = { id: '', test: blank(), public: false }; go('edit'); })))));
 }
 function prompt_(a) {
-  return `Составь школьный тест. Тема: ${a.topic}. Предмет: ${I18N['s_' + a.subject][1]}. Класс: ${a.grade || 'любой'}. Язык теста: ${{ kk: 'казахский', ru: 'русский', en: 'английский' }[a.lang]}. Вопросов: ${a.count}. Пар: ${Math.min(12, a.count)}.
-У каждого вопроса ровно один верный ответ и три правдоподобных неверных. Поле correct: номер верного ответа, счёт с 0, меняй его от вопроса к вопросу. Формулы пиши в LaTeX между знаками $, дроби через \\frac, обратную черту в JSON удваивай. Пары: термин и короткое определение или формула, без повторов.
-Ответь только JSON, без пояснений, строго такого вида:
+  return `Мектеп тестін құрастыр. Тақырып: ${a.topic}. Пән: ${t('s_' + a.subject)}. Сынып: ${a.grade || 'кез келген'}. Тест тілі: ${{ kk: 'қазақ тілі', en: 'ағылшын тілі' }[a.lang]}. Сұрақ саны: ${a.count}. Жұп саны: ${Math.min(12, a.count)}.
+Әр сұрақта дәл бір дұрыс жауап және шындыққа ұқсас үш қате жауап болсын. correct өрісі: дұрыс жауаптың нөмірі, санау 0-ден басталады, оны әр сұрақта өзгертіп отыр. Формулаларды $ белгілерінің арасына LaTeX түрінде жаз, бөлшекті \\frac арқылы жаз, JSON ішінде кері қиғаш сызықты екі рет жаз. Жұптар: термин және қысқа анықтама немесе формула, қайталанбасын.
+Тек JSON қайтар, түсіндірме жазба, дәл мына үлгімен:
 {"title":"","subject":"${a.subject}","grade":"${a.grade}","lang":"${a.lang}","questions":[{"text":"","options":["","","",""],"correct":0,"explanation":""}],"pairs":[{"left":"","right":""}]}`;
 }
 
@@ -399,7 +371,7 @@ function fromJson(text) {
   const pairs = (Array.isArray(x.pairs) ? x.pairs : []).filter(Boolean).slice(0, 200).map(p => ({ left: str(p.left), right: str(p.right) }));
   if (!questions.length && !pairs.length) throw fail('bad_test');
   return { title: str(x.title), description: str(x.description), subject: SUBJ.includes(x.subject) ? x.subject : 'other', grade: str(x.grade),
-    lang: ['kk', 'ru', 'en'].includes(x.lang) ? x.lang : lang, questions, pairs };
+    lang: x.lang === 'en' ? 'en' : 'kk', questions, pairs };
 }
 async function readTest(f) {
   if (f.size > 5e6) throw fail('too_big');
@@ -489,9 +461,10 @@ async function editPage(show, id) {
   if (!draft) return go('new');
   if (!id && draft.id) return go('edit/' + draft.id);
   const d = draft, x = d.test;
+  if (x.lang !== 'en') x.lang = 'kk';
   const touch = () => { d.dirty = true; };
   const bind = (o, k, el) => { el.value = o[k] ?? ''; el.addEventListener('input', () => { o[k] = el.value; touch(); }); return el; };
-  const ln = h('select', {}, [['kk', 'Қазақша'], ['ru', 'Русский'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
+  const ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
   const qs = h('div'), ps = h('div'), count = h('span', { cls: 'hint' });
   const tick = () => { count.textContent = ' ' + x.questions.length; };
 
@@ -505,7 +478,7 @@ async function editPage(show, id) {
     };
     const area = (k, ph) => h('label', {}, ph, bind(q, k, h('textarea', { oninput: () => look(), maxlength: 1000 })));
     const el = h('section', { cls: 'panel q' }, h('div', { cls: 'qh' }, num, btn(t('del'), () => { x.questions.splice(x.questions.indexOf(q), 1); el.remove(); touch(); renum(); }, 'bad sm')),
-      area('text', t('qText')), h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt' },
+      area('text', t('qText')), h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt' }, h('b', { 'aria-hidden': 'true' }, LETTERS[i]),
         h('input', { type: 'radio', name: group, checked: q.correct === i, 'aria-label': t('rightOne', i + 1), onchange: () => { q.correct = i; touch(); } }),
         bind(q.options, i, h('input', { 'aria-label': t('opt', i + 1), placeholder: t('opt', i + 1), maxlength: 300, oninput: () => look() }))))),
       area('explanation', t('expl')), prev);
@@ -534,7 +507,7 @@ async function editPage(show, id) {
   qs.append(...x.questions.map(qEl)); ps.append(...x.pairs.map(pEl)); renum();
   show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, d.id ? t('edit') : t('newT'))),
     h('div', { cls: 'panel meta' }, h('label', {}, t('title'), bind(x, 'title', h('input', { maxlength: 120 }))),
-      h('label', {}, t('subject'), bind(x, 'subject', subjectSelect())), h('label', {}, t('grade'), bind(x, 'grade', gradeSelect('', 'anyGr'))), h('label', {}, t('lang'), bind(x, 'lang', ln)),
+      h('label', {}, t('subject'), bind(x, 'subject', subjectSelect())), h('label', {}, t('grade'), bind(x, 'grade', gradeSelect('', 'anyGr'))), h('label', {}, t('testLang'), bind(x, 'lang', ln)),
       h('label', { cls: 'wide' }, t('descr'), bind(x, 'description', h('input', { maxlength: 500 })))),
     h('h2', { cls: 'sect' }, t('questions'), count), h('p', { cls: 'hint' }, t('optHint')), qs,
     h('div', { style: 'margin-top:16px' }, btn(t('addQ'), () => { if (x.questions.length >= 300) return toast(t('e_too_big')); const q = blankQ(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus(); }, 'line')),
@@ -566,7 +539,7 @@ async function playPage(show, id, mode, resume) {
     async end(score, kids) {
       g.over = true; stopGame && stopGame(); stopGame = null;
       const best = h('p', { cls: 'hint' }, user ? '' : h('a', { href: '#/login', onclick: () => afterLogin = 'test/' + id }, t('guest')));
-      box.replaceChildren(h('div', { cls: 'panel result' }, kids, best, h('div', { cls: 'row', style: 'justify-content:center' }, btn(t('again'), () => go(`play/${id}/${mode}`)), link(t('otherGame'), 'test/' + id, 'line'))));
+      box.replaceChildren(h('div', { cls: 'result' }, kids, best, h('div', { cls: 'row', style: 'justify-content:center' }, btn(t('again'), () => go(`play/${id}/${mode}`)), link(t('otherGame'), 'test/' + id, 'line'))));
       $app.focus({ preventScroll: true }); scrollTo(0, 0);
       if (user) try { const r = await api('putSave', { test: id, mode, score }); best.textContent = mode === 'race' ? '' : t('best', r.best); } catch (e) { toast(errText(e)); }
     }
@@ -581,7 +554,7 @@ async function playPage(show, id, mode, resume) {
 /** Вопрос с ответами. done(верно, доля оставшегося времени) вызывается один раз, next после кнопки «Дальше». */
 function askEl(g, q, sec, done, next, last) {
   const order = shuffle(q.options.map((_, i) => i)), bar = h('i'), from = performance.now();
-  const wrap = h('div'), answers = h('div', { cls: 'answers' });
+  const wrap = h('div', { cls: 'stage' }), answers = h('div', { cls: 'answers' });
   let ended = false;
   const finish = pick => {
     if (ended) return;
@@ -595,7 +568,7 @@ function askEl(g, q, sec, done, next, last) {
     n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest' });
     g.keys(null);
   };
-  const bs = order.map((o, k) => h('button', { cls: 'ans a' + k, type: 'button', onclick: () => finish(o) }, h('b', {}, String(k + 1)), rich(q.options[o])));
+  const bs = order.map((o, k) => h('button', { cls: 'ans a' + k, type: 'button', onclick: () => finish(o) }, h('b', {}, LETTERS[k]), rich(q.options[o])));
   answers.append(...bs);
   g.keys(e => { const k = Number(e.key) - 1; if (k >= 0 && k < bs.length) finish(order[k]); });
   if (sec) {
@@ -648,23 +621,23 @@ function pairs(g) {
     const L = shuffle(ids), RR = shuffle(ids);
     // При сохранении посреди раунда он начнётся заново, поэтому и ошибки берём на его начало
     g.box.replaceChildren(g.top([h('span', {}, t('round', st.r + 1, rounds.length)), err], () => left ? { ...st, bad: from } : { ...st, r: st.r + 1 }),
-      h('div', { cls: 'pairs' }, L.flatMap((i, k) => [mk(i, 'left'), mk(RR[k], 'right')])));
+      h('div', { cls: 'pair-board' }, L.flatMap((i, k) => [mk(i, 'left'), mk(RR[k], 'right')])));
   };
   draw();
 }
 function race(g) {
-  const Q = g.test.questions, C = ['#1f3f8f', '#c33f35', '#1f7a5c', '#7a3b78'];
+  const Q = g.test.questions, C = [SUN, CORAL, SKY, '#d9b3f0'];
   const n = Math.min(Number(opts.race), Math.floor(Q.length / 2));
   const st = g.state || { order: shuffle(Q.map((_, i) => i)), i: 0, pos: Array(n).fill(0), goal: Math.max(2, Math.min(10, Math.ceil(Q.length / n * .7))) };
   const N = st.pos.length, total = Q.length - Q.length % N; // у всех команд поровну ходов
   const names = st.pos.map((_, i) => t('team', i + 1));
   const over = () => st.i >= total || (st.i % N === 0 && Math.max(...st.pos) >= st.goal);
-  const lanes = now => h('div', { style: 'margin-bottom:16px' }, names.map((nm, i) => h('div', { cls: 'lane' + (i === now ? ' now' : ''), style: '--c:' + C[i] }, h('strong', {}, nm),
+  const lanes = now => h('div', { cls: 'lanes' }, names.map((nm, i) => h('div', { cls: 'lane' + (i === now ? ' now' : ''), style: '--c:' + C[i] }, h('strong', {}, nm),
     h('div', { cls: 'track' }, Array.from({ length: st.goal + 1 }, () => h('span')), h('i', { style: `left:${Math.min(1, st.pos[i] / st.goal) * 100}%;transform:translateX(-${Math.min(1, st.pos[i] / st.goal) * 65}%)` })))));
   const draw = () => {
     if (over()) {
       const m = Math.max(...st.pos), w = names.filter((_, i) => st.pos[i] === m);
-      return g.end(m, [h('h1', {}, t(w.length > 1 ? 'draw' : 'win', w.join(', '))), h('div', { style: 'width:100%;text-align:left' }, lanes(-1))]);
+      return g.end(m, [h('h1', {}, t(w.length > 1 ? 'draw' : 'win', w.join(', '))), lanes(-1)]);
     }
     const team = st.i % N; let track = lanes(team);
     g.box.replaceChildren(g.top(h('span', { cls: 'score' }, t('turn', names[team])), () => st), track, askEl(g, Q[st.order[st.i]], 0, ok => {
