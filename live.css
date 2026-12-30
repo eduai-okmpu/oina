@@ -109,3 +109,5 @@
 @media(max-width:560px){.live:not(.phone) .answers{grid-template-columns:1fr;gap:10px}.live:not(.phone) .ans{min-height:58px}.lv-code{font-size:19vw}}
 @media(max-width:430px){.seat .answers{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:no-preference){.lv-panel>.icon{animation:lvPop .45s var(--bounce)}}
+/* Ойыншы көп болса да, басқару батырмалары көрініп тұрады */
+.live:not(.pult,.phone)>.lv-bar{position:sticky;bottom:0;z-index:4;padding:14px 0 10px;background:linear-gradient(#faf9f500,#faf9f5 34%)}
