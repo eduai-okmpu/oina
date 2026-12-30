@@ -38,3 +38,11 @@
  .who .purse{padding:7px 9px}
 }
 @media(max-width:480px){.who .me.pic span{display:none}.who .me.pic{padding:3px;border-radius:50%}}
+/* Эфирге шақыру жолағы */
+.join{display:flex;align-items:center;gap:20px;background:#dfd6ff;border-radius:20px;padding:20px 26px;margin-top:20px}
+.join>.icon{color:var(--blue);stroke-width:2}.join h2{font-size:22px}.join p{color:#423953;font-size:15px}
+.join>div{margin-right:auto;min-width:0}
+.join input{max-width:176px;font-size:22px!important;font-weight:680!important;letter-spacing:.06em;text-align:center;font-variant-numeric:tabular-nums;border-radius:12px!important}
+.modes+.join{margin:0 0 28px}
+@media(max-width:760px){.join{flex-wrap:wrap;padding:18px;gap:12px}.join>div{flex:1 1 70%}.join input{flex:1;max-width:none;min-width:0}.join .btn{flex:none}}
+@media(min-width:961px) and (max-width:1240px){nav:has(a:nth-child(5)) a[href="#/"]{display:none}}

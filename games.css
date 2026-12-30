@@ -116,7 +116,7 @@
 .game-race .result{background:#ffd3bd}.game-pairs .result{background:#cef2df}
 .result h1{font-size:clamp(30px,3.8vw,53px);letter-spacing:-.05em}
 .result-title{font-size:16px;color:#4a405c}
-.big{font:italic 540 clamp(62px,8.5vw,122px)/1 Lora,serif;color:#5525c6;letter-spacing:-.07em}
+.result .big{font:italic 540 clamp(62px,8.5vw,122px)/1 Lora,serif;color:#5525c6;letter-spacing:-.07em}
 .result-actions{justify-content:center;flex-wrap:wrap;gap:10px}
 .result .best{font-weight:580;font-size:15px}
 .result .best a{color:#503397}

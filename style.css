@@ -1,5 +1,5 @@
-@font-face{font-family:Onest;font-style:normal;font-weight:100 900;src:url(fonts/onest.ttf) format("truetype");font-display:swap}
-@font-face{font-family:Lora;font-style:italic;font-weight:400 700;src:url(fonts/lora.ttf) format("truetype");font-display:swap}
+@font-face{font-family:Onest;font-style:normal;font-weight:100 900;src:url(fonts/onest.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Lora;font-style:italic;font-weight:400 700;src:url(fonts/lora.woff2) format("woff2");font-display:swap}
 :root{--blue:#6337d9;--ink:#201c26;--soft:#635f6a;--paper:white;--edge:#e3e0df;
  --sun:#7650e7;--sunk:#6947ca;--coral:#d7573b;--sky:#ded7ff;--pit:#f1edff;
  --milk:var(--ink);--err:#aa3240;--carved:none;--bounce:cubic-bezier(.2,1.42,.45,1);--shadow:0 3px 8px #35254d05}

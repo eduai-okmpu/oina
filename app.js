@@ -53,14 +53,15 @@ function toast(m, transient=false) {
 const errText = e => t(I18N['e_' + e.code] ? 'e_' + e.code : 'e_server');
 function fail(code) { const e = new Error(code); e.code = code; return e; }
 
-async function api(action, data = {}) {
+/** quiet: эфир кезінде аккаунт мерзімі бітсе де бет ауыспайды */
+async function api(action, data = {}, quiet = false) {
   let r;
   try {
     // Без заголовков: так запрос остаётся «простым», и браузер не шлёт предварительную проверку CORS
     r = await (await fetch(window.OINA_API, { method: 'POST', body: JSON.stringify({ action, token, ...data }) })).json();
   } catch { throw fail('net'); }
   if (!r.ok) {
-    if (r.code === 'auth') { signOut(); go('login'); }
+    if (r.code === 'auth' && !quiet) { signOut(); go('login'); }
     throw fail(r.code);
   }
   return r;
@@ -111,7 +112,7 @@ function saveFile(name, text, type) {
 function drawTop() {
   const p = location.hash.slice(2).split('/')[0];
   const a = (to, k, glyph) => h('a', { href: '#/' + to, 'aria-current': p === to ? 'page' : null }, icon(glyph,19), t(k));
-  const nav = h('nav',{id:'nav'},a('', 'home','home'),a('catalog','catalog','grid'),a('stars','stars','bookmark'),
+  const nav = h('nav',{id:'nav'},a('', 'home','home'),a('catalog','catalog','grid'),a('stars','stars','bookmark'),a('live','live','signal'),
     user && [a('my','mine','folder'),a('saves','saves','history')], user && h('a',{href:'#/avatars',cls:'only-menu','aria-current':p==='avatars'?'page':null},icon('user',19),t('avatars')), user?.admin && h('a',{href:'#/admin',cls:'only-menu','aria-current':p==='admin'?'page':null},icon('shield',19),t('admin')));
   const toggle = h('button',{type:'button', cls:'burger','aria-label':t('menu'),'aria-expanded':'false','aria-controls':'nav',
     onclick:()=>{const open=nav.classList.toggle('open'); toggle.setAttribute('aria-expanded',String(open));toggle.replaceChildren(icon(open?'close':'menu',24));}},icon('menu',24));
@@ -127,8 +128,23 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape') document.querySelector('#top .burger[aria-expanded="true"]')?.click();
 });
-const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage };
+const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage, live: (...a) => withLive(() => livePage(...a)), host: (...a) => withLive(() => hostPage(...a)) };
 const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin', 'avatars'];
+/** Эфир коды тек керек кезде жүктеледі, сондықтан басқа беттерге салмақ қоспайды */
+let liveReady = null;
+const loadTag = (tag, props) => new Promise((ok, no) => { const e = h(tag, { ...props, onload: ok, onerror: () => { e.remove(); no(fail('net')); } }); document.head.append(e); });
+async function withLive(run) {
+  const v = document.querySelector('script[src^="app.js"]').src.split('?')[1] || '';
+  liveReady ||= loadTag('link', { rel: 'stylesheet', href: 'live.css?' + v }).then(() => loadTag('script', { src: 'live-net.js?' + v })).then(() => loadTag('script', { src: 'live.js?' + v }));
+  try { await liveReady; } catch (e) { liveReady = null; throw e; }
+  return run();
+}
+function joinBand() {
+  const i = h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 9, placeholder: '000 000', 'aria-label': t('liveCode') });
+  return h('form', { cls: 'join print', onsubmit: e => { e.preventDefault(); const v = i.value.replace(/\D/g, ''); go('live' + (v ? '/' + v : '')); } },
+    icon('signal', 30), h('div', {}, h('h2', {}, t('liveT')), h('p', {}, t('liveP'))), i, h('button', { cls: 'btn' }, t('liveJoin')));
+}
+let onUser = null;     // эфирдегі ойыншы аккаунт жаңарғанын осыдан біледі
 let afterLogin = '';
 let lastTest = '', shown = null;
 async function route() {
@@ -160,7 +176,7 @@ async function route() {
     if (e.code !== 'auth') await show(h('div', { cls: 'wrap page' }, h('div', { cls: 'empty' }, h('p', {}, errText(e)), btn(t('retry'), route))));
   }
   clearTimeout(slow);
-  if (id === view) $app.focus({ preventScroll: true });
+  if (id === view && !$app.contains(document.activeElement)) $app.focus({ preventScroll: true });
 }
 addEventListener('hashchange', route);
 addEventListener('beforeunload', e => { if (draft && draft.dirty) e.preventDefault(); });
@@ -171,7 +187,7 @@ const getTest = async id => sample(id) ? structuredClone(sample(id)) : api('getT
 const getSaves = async () => (await api('saves')).saves.map(z => ({ ...z, card: z.card || (sample(z.test) || {}).card })).filter(z => z.card);
 
 /* ---------- каталог ---------- */
-const size = c => t('nQ', c.questions);
+const size = c => c.questions ? t('nQ', c.questions) : t('nP', c.pairs || 0);
 const named = (svg, id) => { if (id === lastTest) svg.style.viewTransitionName = 'cover'; return svg; };
 let stars = new Set();
 try { stars = new Set(JSON.parse(localStorage.getItem('oina_stars') || '[]')); } catch {}
@@ -204,7 +220,7 @@ const gradeSelect = (v, empty) => h('select', {}, h('option', { value: '' }, t(e
 
 const modes = ['quiz','pairs','race'];
 function quickPlay(m, tests) {
-  const choices = tests.filter(c=>c.questions >= (m==='race'?4:m==='pairs'?2:1));
+  const choices = tests.filter(c=>m==='pairs' ? c.questions>=2 || c.pairs>=2 : c.questions >= (m==='race'?4:1));
   const topic = h('select',{},choices.map(c=>h('option',{value:c.id},c.title+(c.grade?' · '+t('gr',c.grade):''))));
   const raceSettings=()=>settings('race',Math.floor(choices[topic.selectedIndex].questions/2));
   if(m==='race')topic.onchange=()=>dialog.querySelector('.race-settings').replaceWith(raceSettings());
@@ -346,7 +362,7 @@ async function home(show,page='home') {
   draw();
   await show(h('div',{cls:'wrap '+(main?'home':'page')},main && [banner(),
     h('section',{cls:'kinds','aria-label':t('modesT')},modes.map(m=>h('button',{type:'button',cls:'kind print mode-'+m,onclick:()=>quickPlay(m,tests)},
-      modeArt(m),h('span',{},h('strong',{},t(m+'Short')),h('small',{},t(m+'Hint'))),h('i',{},icon('arrow',20)))))],
+      modeArt(m),h('span',{},h('strong',{},t(m+'Short')),h('small',{},t(m+'Hint'))),h('i',{},icon('arrow',20))))),joinBand()],
     h('section',{id:'games',tabindex:'-1'},h('div',{cls:'cat-head'},
       h(main?'h2':'h1',{},t(favorites?'stars':'catalogT'),count),
       h('div',{cls:'filters'},h('div',{cls:'search'},icon('search',20),find),subj,gr,displaySwitch(out))),
@@ -472,6 +488,7 @@ async function testPage(show, id) {
       mode('quiz', n >= 1, t('fewQ', 1), settings('quiz')),
       mode('pairs', pairsOf(test).length >= 2, t('fewP')),
       mode('race', n >= 4, t('fewQ', 4), settings('race',Math.max(2,Math.floor(n/2))))),
+    n >= 1 && h('section', { cls: 'join print' }, icon('signal', 30), h('div', {}, h('h2', {}, t('liveHostT')), h('p', {}, t('liveHostP'))), link([icon('play', 16), t('liveHost')], 'host/' + id)),
     h('div', { cls: 'row foot' }, own && link(t('edit'), 'edit/' + id, 'sm'), card.public === 'yes' && btn(t('copyLink'), () => copy(location.href), 'line sm'),
       !own && btn(t('makeCopy'), () => { draft = { id: '', test, public: false, dirty: true }; go('edit'); }, 'line sm'),
       btn(t('download'), () => saveFile(id + '.json', JSON.stringify(test, null, 2), 'application/json'), 'line sm'), !own && card.owner && rep)));
@@ -852,4 +869,14 @@ async function adminPage(show) {
 }
 
 route();
-if (token) api('me').then(r => { const had = user; keepUser(r.user); const changed = !had || had.ai !== user.ai || had.admin !== user.admin; drawTop(); if (changed && ['#/new', '#/admin'].includes(location.hash)) route(); }).catch(() => {});
+if (token) api('me', {}, true).then(r => {
+  const had = user; keepUser(r.user);
+  const changed = !had || had.ai !== user.ai || had.admin !== user.admin;
+  drawTop(); onUser?.();
+  if (changed && ['#/new', '#/admin'].includes(location.hash)) route();
+}).catch(e => {
+  if (e.code !== 'auth') return;
+  // Мерзімі біткен кіру ашық беттерді (соның ішінде эфирді) жаппайды
+  signOut();
+  if (PRIVATE.includes(location.hash.slice(2).split('/')[0])) { afterLogin = location.hash.slice(2); go('login'); }
+});

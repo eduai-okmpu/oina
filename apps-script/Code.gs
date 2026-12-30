@@ -127,6 +127,7 @@ const ACTIONS = {
   saves: needUser_(saves_), putSave: needUser_(putSave_), deleteSave: needUser_(deleteSave_),
   generate: needUser_(generate_),
   setAvatar: needUser_(setAvatar_), buyAvatar: needUser_(buyAvatar_),
+  liveReward: needUser_(liveReward_),
   adminUsers: needAdmin_(adminUsers_), adminSet: needAdmin_(adminSet_),
   adminCode: needAdmin_(adminCode_), adminAdd: needAdmin_(adminAdd_)
 };
@@ -194,7 +195,8 @@ function byLogin_(login) {
 }
 function self_(u) {
   return { id: u.id, login: u.login, name: u.name, ai: u.ai, admin: !!u.admin,
-    coins: u.coins || 0, avatar: u.avatar || '', owned: u.owned || [] };
+    coins: u.coins || 0, avatar: u.avatar || '', owned: u.owned || [],
+    pass: pass_(u.id, today_()) };
 }
 
 function cleanLogin_(s) {
@@ -298,14 +300,61 @@ function reward_(id, mode, score, questions, record) {
   if (questions < 4 || score <= 0) return { coins: 0 };
   const top = { quiz: 1000, pairs: 100 }[mode];
   const want = 5 + (top ? Math.round(10 * Math.min(1, score / (top * questions))) : 5) + (record ? 5 : 0);
-  const u = fresh_(id), p = u.earned.split('|');
-  const had = p[0] === today_() ? Number(p[1]) || 0 : 0;
+  const u = fresh_(id), coins = earn_(u, want);
+  if (coins) putWallet_(u);
+  return { coins: coins, balance: u.coins, full: coins < want };
+}
+/** Прибавляет монеты с учётом дневного предела (только в памяти). Возвращает, сколько прошло на самом деле. */
+function earn_(u, want) {
+  const p = u.earned.split('|'), had = p[0] === today_() ? Number(p[1]) || 0 : 0;
   const coins = Math.max(0, Math.min(want, COINS_DAY - had));
   if (coins) {
     u.coins += coins; u.earned = today_() + '|' + (had + coins);
-    putWallet_(u);
   }
-  return { coins: coins, balance: u.coins, full: had + coins >= COINS_DAY };
+  return coins;
+}
+
+/* Прямой эфир. Ведущий присылает один запрос на всю игру. Пропуск участника подписан сервером
+   и выдаётся вместе со входом, поэтому начислить монеты тому, кто не подключался, нельзя. */
+const LIVE_MIN = 6, LIVE_PRIZE = [20, 15, 12], LIVE_REST = 8, LIVE_DAY = 40;
+function pass_(id, day) { return day + '.' + hmac_('live:' + id + ':' + day).slice(0, 24); }
+function goodPass_(id, pass) {
+  const day = String(pass).split('.')[0], now = Date.now();
+  return [0, 1].some(function (k) { return day === dayOf_(new Date(now - k * 86400000)); }) && pass === pass_(id, day);
+}
+function liveReward_(q, me) {
+  if (!/^[\w-]{16}$/.test(String(q.game)) || !Number.isInteger(q.players) || q.players > 300 || !Array.isArray(q.list) || q.list.length > 200) fail_('bad_request');
+  if (q.players < LIVE_MIN) fail_('few_players');
+  const cache = CacheService.getScriptCache(), key = 'live:' + me.id + ':' + q.game;
+  return locked_(function () {
+    const hit = cache.get(key);
+    if (hit) return JSON.parse(hit);  // повтор того же запроса не платит дважды
+    const test = SAMPLE.test(q.test) ? { questions: 8 } : metas_().find(function (t) { return t.id === q.test && (t.public === 'yes' || t.owner === me.id); });
+    if (!test || test.questions < 4) fail_('not_found');
+    const runs = 'liveday:' + me.id + ':' + today_(), n = Number(cache.get(runs) || 0);
+    if (n >= LIVE_DAY) fail_('live_limit');
+    const byId = {}, given = {}, taken = {}, paid = [];
+    users_().forEach(function (u) { byId[u.id] = u; });
+    q.list.forEach(function (x) {
+      const u = Array.isArray(x) && byId[x[0]], place = x && x[2];
+      if (!u || u.id === me.id || u.blocked || given[u.id] || !Number.isInteger(place) || place < 1 || taken[place] || !goodPass_(u.id, x[1])) return;
+      taken[place] = true;
+      const coins = earn_(u, LIVE_PRIZE[place - 1] || LIVE_REST);
+      given[u.id] = [coins, u.coins];
+      if (coins) paid.push(u);
+    });
+    // Одна запись на всех: либо монеты получают все, либо никто, и повтор не заплатит дважды
+    if (paid.length) {
+      const rows = paid.map(function (u) { return u.row; }), top = Math.min.apply(null, rows);
+      const range = sheet_('users').getRange(top, 11, Math.max.apply(null, rows) - top + 1, 4), cells = range.getDisplayValues();
+      paid.forEach(function (u) { cells[u.row - top] = [String(u.coins), u.avatar, u.owned.join(','), u.earned]; });
+      range.setNumberFormat('@').setValues(cells);
+      SpreadsheetApp.flush();
+    }
+    cache.put(runs, String(n + 1), 21600);
+    putCache_(key, { given: given }, 21600);
+    return { given: given };
+  });
 }
 function setAvatar_(q, me) {
   if (q.id !== '' && !hasAvatar_(q.id)) fail_('bad_request');
@@ -412,12 +461,12 @@ function metas_() {
   if (n < 1) return [];
   return sheet.getRange(2, 1, n, META).getDisplayValues().map(function (r, i) {
     return { row: i + 2, id: r[0], owner: r[1], title: r[2].trim(), subject: r[3], grade: r[4], lang: r[5],
-      questions: Number(r[6]) || 0, public: r[7], reports: Number(r[8]) || 0, created: r[9], updated: r[10] };
+      questions: Number(r[6]) || 0, pairs: Number(r[6].slice(1)) && r[6][0] === 'p' ? Number(r[6].slice(1)) : 0, public: r[7], reports: Number(r[8]) || 0, created: r[9], updated: r[10] };
   }).filter(function (t) { return t.id; });
 }
 function card_(t, names) {
   return { id: t.id, owner: t.owner, author: names[t.owner] || '', title: t.title, subject: t.subject,
-    grade: t.grade, lang: t.lang, questions: t.questions, public: t.public, updated: t.updated };
+    grade: t.grade, lang: t.lang, questions: t.questions, pairs: t.pairs, public: t.public, updated: t.updated };
 }
 function names_() {
   const m = {};
@@ -512,7 +561,7 @@ function saveTest_(q, u) {
     const id = t ? t.id : newId_('T-', all.map(function (x) { return x.id; }));
     const pub = t && t.public === 'hidden' ? 'hidden' : (q.public ? 'yes' : 'no');
     const row = [id, u.id, cell_(test.title), test.subject, test.grade, test.lang,
-      String(test.questions.length || test.pairs.length), pub, String(t ? t.reports : 0), t ? t.created : now, now].concat(parts);
+      test.questions.length ? String(test.questions.length) : 'p' + test.pairs.length, pub, String(t ? t.reports : 0), t ? t.created : now, now].concat(parts);
     if (t) sheet_('tests').getRange(t.row, 1, 1, row.length).setValues([row]);
     else append_('tests', row);
     dropCache_(id);
@@ -647,7 +696,7 @@ function putSave_(q, u) {
     const record = done && games>1 && score>before;
     // У готовых игр сайта по 8 вопросов
     return Object.assign({ best:best, record:record, games:games },
-      done ? reward_(u.id, q.mode, score, test ? test.questions : 8, record) : {});
+      done ? reward_(u.id, q.mode, score, test ? test.questions || test.pairs : 8, record) : {});
   });
 }
 function deleteSave_(q, u) {
@@ -779,7 +828,8 @@ function newId_(prefix, taken) {
   do { id = prefix + randomText_(8).toUpperCase(); } while (taken.indexOf(id) >= 0);
   return id;
 }
-function today_() { return Utilities.formatDate(new Date(), 'Asia/Almaty', 'yyyy-MM-dd'); }
+function dayOf_(d) { return Utilities.formatDate(d, 'Asia/Almaty', 'yyyy-MM-dd'); }
+function today_() { return dayOf_(new Date()); }
 /** Дневной счётчик. Вызывать внутри locked_. */
 function spend_(kind, who, maxOne, maxAll, code) {
   const props = PropertiesService.getScriptProperties();
