@@ -5,7 +5,7 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 let now = 0;
 const ctx = { window: {}, I18N: {}, TextEncoder, TextDecoder, crypto: crypto.webcrypto, btoa, atob, console, performance: { now: () => now }, shuffle: a => [...a], avaAt: id => id === 'fox' ? 0 : -1 };
 vm.createContext(ctx);
-vm.runInContext(read('live-net.js') + '\n' + read('live.js') + '\n;Object.assign(globalThis,{Arena,digits,spaced})', ctx);
+vm.runInContext(read('live-net.js') + '\n' + read('live.js') + '\n;Object.assign(globalThis,{Arena,digits,spaced,stamp})', ctx);
 const clock = { jobs: new Map(), id: 0, after(ms, fn) { this.jobs.set(++this.id, [now + ms, fn]); return this.id; }, clear(k) { this.jobs.delete(k); },
   run(ms) { const to = now + ms; for (;;) { const e = [...this.jobs].filter(([, j]) => j[0] <= to).sort((a, b) => a[1][0] - b[1][0])[0]; if (!e) break; this.jobs.delete(e[0]); now = Math.max(now, e[1][0]); e[1][1](); } now = to; } };
 const make = (n = 4, opt = {}) => {

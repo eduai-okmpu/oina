@@ -1,9 +1,11 @@
 'use strict';
 /* Тікелей эфир: құрылғылар арасындағы байланыс.
-   1. Құрылғылар делдал (MQTT over WebSocket) арқылы танысады. Тақырып пен кілт ойын кодынан шығады, сондықтан кодсыз қосылу мүмкін емес.
+   1. Құрылғылар делдал (MQTT over WebSocket) не қосалқы Nostr арқылы танысады. Тақырып пен кілт ойын кодынан шығады, сондықтан кодсыз қосылу мүмкін емес.
    2. Әр қосылушы сервермен жеке кілт жасайды (ECDH), әрі қарай бәрі сол кілтпен шифрланады.
    3. Мүмкін болса, WebRTC арқылы тікелей арна ашылады. Ол үзілсе, хабарлар қайтадан делдалмен жүреді. */
 const RELAYS = window.OINA_RELAYS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+/** Қосалқы делдалдар: кәдімгі 443 порты, сондықтан мектеп желісі оларды әдетте жаппайды */
+const BACKUP = window.OINA_BACKUP || ['wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nos.lol'];
 const ICE = window.OINA_ICE || [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const FRAME_MAX = 65536, SILENT = 13000;
 const utf = new TextEncoder(), unutf = new TextDecoder();
@@ -35,7 +37,38 @@ class Clock {
   stop() { this.w.terminate(); URL.revokeObjectURL(this.url); this.jobs.clear(); }
 }
 
-/* ---------- делдал: MQTT 3.1.1, тек QoS 0 ---------- */
+/* ---------- делдалдар ---------- */
+/** Ортақ бөлігі: қосылу, үзілсе қайта қосылу, тыныштықты бақылау. Хаттаманы мұрагерлері біледі */
+class Relay {
+  constructor(url, topics, onData, onState) { Object.assign(this, { url, topics, onData, onState, up: false, tries: 0, dead: false }); }
+  open() {
+    if (this.dead) return this;
+    let w;
+    try { w = this.ws = new WebSocket(this.url, ...this.proto()); } catch { return this; }
+    w.binaryType = 'arraybuffer';
+    this.guard = setTimeout(() => w.close(), 9000);
+    w.onopen = () => this.hello();
+    w.onmessage = e => { this.heard = Date.now(); this.feed(e.data); };
+    w.onclose = () => {
+      clearTimeout(this.guard); clearInterval(this.beat);
+      if (this.ws !== w) return;
+      this.up = false;
+      if (this.dead) return;
+      this.onState?.(this);
+      this.again = setTimeout(() => this.open(), Math.min(8000, 600 * 2 ** this.tries++) * (.7 + Math.random() * .6));
+    };
+    return this;
+  }
+  ready() {
+    clearTimeout(this.guard); clearInterval(this.beat);
+    this.up = true; this.tries = 0;
+    this.beat = setInterval(() => { if (Date.now() - this.heard > 70000) this.ws.close(); else this.put(this.ping()); }, 25000);
+    this.onState?.(this);
+  }
+  put(x) { if (this.ws?.readyState === 1) this.ws.send(x); }
+  close() { this.dead = true; this.up = false; clearTimeout(this.again); clearTimeout(this.guard); clearInterval(this.beat); this.put(this.bye()); this.ws?.close(); }
+}
+/** MQTT 3.1.1, тек QoS 0 */
 const mstr = s => { const b = utf.encode(s); return join8([b.length >> 8, b.length & 255], b); };
 function packet(head, ...parts) {
   const body = join8(...parts), len = [];
@@ -43,61 +76,84 @@ function packet(head, ...parts) {
   do { let x = n & 127; n >>= 7; if (n) x |= 128; len.push(x); } while (n);
   return join8([head, ...len], body);
 }
-class Relay {
-  constructor(url, topics, onData, onState) {
-    Object.assign(this, { url, topics, onData, onState, up: false, tries: 0, dead: false });
-    this.open();
+class Mqtt extends Relay {
+  proto() { return ['mqtt']; }
+  ping() { return new Uint8Array([0xc0, 0]); }
+  bye() { return new Uint8Array([0xe0, 0]); }
+  hello() { this.buf = new Uint8Array(0); this.put(packet(0x10, mstr('MQTT'), [4, 2, 0, 60], mstr('oina' + b64(bytes(9))))); }
+  feed(data) {
+    const chunk = new Uint8Array(data);
+    let buf = this.buf.length ? join8(this.buf, chunk) : chunk;
+    for (;;) {
+      let len = 0, k = 1, more = true;
+      while (more && k <= 4 && k < buf.length) { len |= (buf[k] & 127) << 7 * (k - 1); more = buf[k++] > 127; }
+      if (more || buf.length < k + len) { if (more && k > 4) this.ws.close(); break; }
+      this.packet(buf[0] >> 4, buf.subarray(k, k + len));
+      buf = buf.subarray(k + len);
+    }
+    this.buf = buf;
   }
-  open() {
-    if (this.dead) return;
-    let w;
-    try { w = this.ws = new WebSocket(this.url, 'mqtt'); } catch { return; }
-    w.binaryType = 'arraybuffer';
-    let buf = new Uint8Array(0);
-    const guard = setTimeout(() => w.close(), 9000);
-    w.onopen = () => w.send(packet(0x10, mstr('MQTT'), [4, 2, 0, 60], mstr('oina' + b64(bytes(9)))));
-    w.onmessage = e => {
-      this.heard = Date.now();
-      const chunk = new Uint8Array(e.data);
-      buf = buf.length ? join8(buf, chunk) : chunk;
-      for (;;) {
-        let len = 0, k = 1, more = true;
-        while (more && k <= 4 && k < buf.length) { len |= (buf[k] & 127) << 7 * (k - 1); more = buf[k++] > 127; }
-        if (more || buf.length < k + len) { if (more && k > 4) w.close(); break; }
-        this.packet(buf[0] >> 4, buf.subarray(k, k + len), guard);
-        buf = buf.subarray(k + len);
-      }
-    };
-    w.onclose = () => {
-      clearTimeout(guard); clearInterval(this.beat);
-      if (this.ws !== w) return;
-      this.up = false;
-      if (this.dead) return;
-      this.onState?.(this);
-      this.again = setTimeout(() => this.open(), Math.min(8000, 600 * 2 ** this.tries++) * (.7 + Math.random() * .6));
-    };
+  packet(kind, body) {
+    if (kind === 2) { if (body[1]) this.ws.close(); else this.put(packet(0x82, [0, 1], ...this.topics.flatMap(x => [mstr(x), [0]]))); }
+    else if (kind === 9) this.ready();
+    else if (kind === 3 && body.length > 2) { const n = body[0] << 8 | body[1]; this.onData(unutf.decode(body.subarray(2, 2 + n)), body.subarray(2 + n), this); }
   }
-  packet(kind, body, guard) {
-    if (kind === 2) {
-      if (body[1]) return this.ws.close();
-      this.ws.send(packet(0x82, [0, 1], ...this.topics.flatMap(x => [mstr(x), [0]])));
-    } else if (kind === 9) {
-      clearTimeout(guard);
-      this.up = true; this.tries = 0;
-      this.beat = setInterval(() => { if (Date.now() - this.heard > 70000) this.ws.close(); else this.ws.readyState === 1 && this.ws.send(new Uint8Array([0xc0, 0])); }, 25000);
-      this.onState?.(this);
-    } else if (kind === 3 && body.length > 2) {
-      const n = body[0] << 8 | body[1];
-      this.onData(unutf.decode(body.subarray(2, 2 + n)), body.subarray(2 + n), this);
+  pub(topic, data) { if (this.up) this.put(packet(0x30, mstr(topic), data)); }
+}
+/** Nostr: хабарлар сақталмайтын түрмен (ephemeral) жіберіледі. Қолтаңба кілті бір реттік, ол тек хаттаманың талабы */
+class Nostr extends Relay {
+  proto() { return []; }
+  ping() { return '["REQ","p",{"kinds":[25050],"#x":["-"],"limit":1}]'; }
+  bye() { return '["CLOSE","o"]'; }
+  hello() { this.put(JSON.stringify(['REQ', 'o', { kinds: [25050], '#x': this.topics }])); }
+  feed(data) {
+    let m; try { m = JSON.parse(data); } catch { return; }
+    if (m[0] === 'EOSE' && m[1] === 'o') this.ready();
+    else if (m[0] === 'CLOSED' && m[1] === 'o') this.close();
+    else if (m[0] === 'EVENT' && m[1] === 'o' && typeof m[2]?.content === 'string' && m[2].content.length < FRAME_MAX * 1.4) {
+      const topic = m[2].tags?.find(x => x[0] === 'x')?.[1];
+      let b; try { b = unb64(m[2].content); } catch { return; }
+      if (this.topics.includes(topic)) this.onData(topic, b, this);
     }
   }
-  pub(topic, data) { if (!this.up || this.ws.readyState !== 1) return false; this.ws.send(packet(0x30, mstr(topic), data)); return true; }
-  close() {
-    this.dead = true; this.up = false; clearTimeout(this.again); clearInterval(this.beat);
-    if (this.ws?.readyState === 1) this.ws.send(new Uint8Array([0xe0, 0]));
-    this.ws?.close();
+  pub(topic, data) {
+    if (!this.up) return;
+    const body = [0, stamp().pub, Math.floor(Date.now() / 1000), 25050, [['x', topic]], b64(data)];
+    this.line = (this.line || Promise.resolve()).then(async () => {
+      const id = await sha(utf.encode(JSON.stringify(body)));
+      this.put(JSON.stringify(['EVENT', { id: hex(id), pubkey: body[1], created_at: body[2], kind: body[3], tags: body[4], content: body[5], sig: await stamp().sign(id) }]));
+    }).catch(() => {});
   }
 }
+const sha = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+/** BIP-340 қолтаңбасы (secp256k1). Бірінші рет керек болғанда ғана есептеледі */
+let stampOnce = null;
+function stamp() {
+  if (stampOnce) return stampOnce;
+  const P = 2n ** 256n - 2n ** 32n - 977n, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  const mod = (a, m = P) => { const r = a % m; return r < 0n ? r + m : r; };
+  const inv = a => { let [x, y, u, v] = [mod(a), P, 1n, 0n]; while (x > 1n) { const q = y / x; [x, y, u, v] = [y - q * x, x, v - q * u, u]; } return mod(u); };
+  const twice = ([x, y, z]) => { const s = mod(4n * x * y * y), m = mod(3n * x * x), x3 = mod(m * m - 2n * s); return [x3, mod(m * (s - x3) - 8n * y ** 4n), mod(2n * y * z)]; };
+  // b нүктесі аффин түрінде (z = 1)
+  const plus = (a, b) => {
+    if (!a) return [...b, 1n];
+    const [x, y, z] = a, zz = mod(z * z), u = mod(b[0] * zz - x), r = mod(b[1] * zz * z - y);
+    const uu = mod(u * u), uuu = mod(uu * u), v = mod(x * uu), x3 = mod(r * r - uuu - 2n * v);
+    return [x3, mod(r * (v - x3) - y * uuu), mod(z * u)];
+  };
+  const flat = ([x, y, z]) => { const i = inv(z), ii = mod(i * i); return [mod(x * ii), mod(y * ii * i)]; };
+  const pow = [];
+  for (let g = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n], k = 0; k < 256; k++) { pow.push(g); g = flat(twice([...g, 1n])); }
+  const mul = k => { let r = null; for (let i = 0; k; i++, k >>= 1n) if (k & 1n) r = plus(r, pow[i]); return flat(r); };
+  const num = b => BigInt('0x' + hex(b)), pad = n => n.toString(16).padStart(64, '0'), raw = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+  /** Нүктенің y мәні жұп болуы керек, әйтпесе кілт таңбасы ауысады */
+  const even = () => { const k = mod(num(bytes(32)), N - 1n) + 1n, [x, y] = mul(k); return [x, y & 1n ? N - k : k]; };
+  const [px, d] = even(), tag = sha(utf.encode('BIP0340/challenge'));
+  stampOnce = { pub: pad(px), async sign(id) { const [rx, k] = even(), t = await tag, e = num(await sha(join8(t, t, raw(pad(rx)), raw(pad(px)), id))); return pad(rx) + pad(mod(k + e * d, N)); } };
+  return stampOnce;
+}
+const dialMqtt = (...a) => new Mqtt(...a).open(), dialNostr = (...a) => new Nostr(...a).open();
 
 /* ---------- кілттер ---------- */
 /** Әр бағыттың өз белгісі бар: бір бағыттың хабарын екіншісіне қайта жіберу мүмкін емес */
@@ -235,7 +291,8 @@ class Hub {
     if (this.shut) return;
     await new Promise((ok, no) => {
       const late = setTimeout(() => no(fail('live_net')), 12000);
-      this.relays = RELAYS.map(url => new Relay(url, this.rooms.map(r => r.topic + '/h'), (...a) => this.data(...a), r => { if (r.up) { clearTimeout(late); ok(); } this.on.net?.(); }));
+      const args = [this.rooms.map(r => r.topic + '/h'), (...a) => this.data(...a), r => { if (r.up) { clearTimeout(late); ok(); } this.on.net?.(); }];
+      this.relays = [...RELAYS.map(u => dialMqtt(u, ...args)), ...BACKUP.map(u => dialNostr(u, ...args))];
     });
     this.sweep = this.clock.every(3000, () => {
       const now = performance.now();
@@ -302,10 +359,10 @@ class Link {
       const raw = bytes(9), id = b64(raw), inbox = this.room.topic + '/c/' + id;
       const hi = await seal(this.room.key, JSON.stringify({ c: id, k: pair.pub }), aad('hi'));
       if (!live()) return;
-      const knock = () => { for (const r of relays) r.pub(this.room.topic + '/h', join8([0], hi)); };
+      const knock = () => { for (const r of relays) if (r.up) r.pub(this.room.topic + '/h', join8([0], hi)); };
       const pipe = new Pipe('c', null, this.room.topic + '/h', join8([1], raw));
       pipe.id = id;
-      const relays = this.relays = RELAYS.map(url => new Relay(url, [inbox], async (topic, b, relay) => {
+      const args = [[inbox], async (topic, b, relay) => {
         if (!live() || b.length > FRAME_MAX) return;
         if (b[0] === 1) return pipe.key && relay === pipe.relay && pipe.frame(b.subarray(1));
         if (pipe.relay) return;
@@ -318,12 +375,15 @@ class Link {
         this.pin = print; pipe.salt = m.r; pipe.relay = relay;
         try { pipe.key = await sharedKey(pair.own, m.k); } catch { pipe.relay = null; return; }
         if (!live()) return;
-        clearInterval(this.knocker);
+        clearInterval(this.knocker); clearTimeout(this.spare);
         for (const r of relays) if (r !== relay) r.close();
         this.pipe = pipe; pipe.seen = Date.now(); this.ever = true;
         this.on.open();
         pipe.dial().catch(() => pipe.hang());
-      }, r => { if (r.up && !pipe.relay) r.pub(this.room.topic + '/h', join8([0], hi)); }));
+      }, r => { if (r.up && !pipe.relay) r.pub(this.room.topic + '/h', join8([0], hi)); }];
+      const relays = this.relays = RELAYS.map(u => dialMqtt(u, ...args));
+      // Желі негізгі порттарды жапса не сервердің өзі сондай желіде болса, қосалқы жолға көшеміз
+      this.spare = setTimeout(() => { if (live() && !pipe.relay) relays.push(...BACKUP.map(u => dialNostr(u, ...args))); }, 3000);
       pipe.onmsg = m => { this.since = Date.now(); if (m.t !== '.') this.on.msg(m); };
       this.knocker = setInterval(knock, 1500);
       this.since = Math.max(this.since, this.ever ? 0 : Date.now());
@@ -335,11 +395,11 @@ class Link {
           // Тікелей арна бірінші реттен ашылмаса, тағы екі рет байқап көреміз
           if (!this.pipe.direct && this.pipe.dials < 3 && Date.now() - this.pipe.dialAt > 12000) this.pipe.dial().catch(() => pipe.hang());
         }
-        else if (quiet > (this.ever ? 90000 : 16000)) this.quit(relays.some(r => r.up) ? this.ever ? 'lost' : 'nohost' : 'net');
+        else if (quiet > (this.ever ? 90000 : 20000)) this.quit(relays.some(r => r.up) ? this.ever ? 'lost' : 'nohost' : 'net');
       }, 4000);
     } catch (e) { console.error(e); if (live()) this.quit('net'); }
   }
-  clean() { clearInterval(this.knocker); clearInterval(this.beat); this.pipe?.end(); this.pipe = null; this.relays?.forEach(r => r.close()); }
+  clean() { clearInterval(this.knocker); clearTimeout(this.spare); clearInterval(this.beat); this.pipe?.end(); this.pipe = null; this.relays?.forEach(r => r.close()); }
   redo() { this.since = this.pipe?.seen || this.since; this.clean(); this.on.down(); this.start(); }
   /** Телефон ұйқыдан оянғанда бірден тексереміз */
   wake() { if (this.pipe && Date.now() - this.pipe.seen > 6000) this.redo(); }
@@ -408,7 +468,7 @@ async function probeDevice() {
   const net = async () => {
     const from = performance.now();
     const relays = [];
-    out.relay = await new Promise(r => { for (const u of RELAYS) relays.push(new Relay(u, ['oina1/probe/' + b64(bytes(9))], () => {}, x => x.up && r(Math.round(performance.now() - from)))); setTimeout(() => r(0), 9000); });
+    out.relay = await new Promise(r => { const args = [['oina1/probe/' + b64(bytes(9))], () => {}, x => x.up && r(Math.round(performance.now() - from))]; relays.push(...RELAYS.map(u => dialMqtt(u, ...args)), ...BACKUP.map(u => dialNostr(u, ...args))); setTimeout(() => r(0), 9000); });
     relays.forEach(r => r.close());
   };
   await speed(); await Promise.all([loop(), net()]);
