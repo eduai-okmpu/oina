@@ -728,7 +728,6 @@ function addDialog(done) {
   document.body.append(d); d.showModal(); ni.focus();
 }
 async function adminPage(show) {
-  if (!user.admin) return go('');
   let data = await api('adminUsers'), pick = 'all';
   const find = h('input', { type: 'search', placeholder: t('findUser'), 'aria-label': t('findUser') });
   const count = h('span', { cls: 'counter', 'aria-live': 'polite' }), list = h('div', { cls: 'people' }), sums = h('div', { cls: 'sums' });
