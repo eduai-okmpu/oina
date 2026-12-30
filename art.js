@@ -27,6 +27,9 @@ const glyphs = {
  history:'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',
  cap:'M1 9l11-5 11 5-11 5zM5 11v6q7 5 14 0v-6m3-1v6',
  list:'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
+ shield:'M12 2.5l8 3v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10v-6zM8.5 12l2.5 2.5 4.5-5',
+ key:'M15 9.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0zM13.5 13.5 21 21M18 18l2.5-2.5',
+ dots:'M5 12h.01M12 12h.01M19 12h.01',
  close:'M5 5l14 14M19 5 5 19', menu:'M3 6h18M3 12h18M3 18h18'
 };
 function icon(key, size=20) {

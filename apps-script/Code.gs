@@ -4,7 +4,7 @@
  * @OnlyCurrentDoc
  */
 const HEADS = {
-  users: ['id', 'login', 'name', 'salt', 'hash', 'reset', 'ai', 'blocked', 'created'],
+  users: ['id', 'login', 'name', 'salt', 'hash', 'reset', 'ai', 'blocked', 'created', 'role'],
   tests: ['id', 'owner', 'title', 'subject', 'grade', 'lang', 'questions', 'public', 'reports',
     'created', 'updated', 'json1', 'json2', 'json3', 'json4', 'json5', 'json6', 'json7', 'json8', 'json9', 'json10'],
   saves: ['user', 'test', 'mode', 'best', 'last', 'games', 'state', 'updated']
@@ -34,6 +34,7 @@ function onOpen() {
     .addItem('Ввести ключ Gemini', 'menuGeminiKey')
     .addItem('Включить или выключить ИИ выбранному человеку', 'menuToggleAi')
     .addSeparator()
+    .addItem('Сделать админом или снять (выбранный человек)', 'menuToggleAdmin')
     .addItem('Заблокировать или разблокировать человека', 'menuToggleBlock')
     .addItem('Скрыть выбранный тест из каталога', 'menuHideTest')
     .addToUi();
@@ -94,6 +95,10 @@ function toggle_(sheetName, col) {
   cell.setValue(cell.getDisplayValue() === 'yes' ? 'no' : 'yes');
 }
 function menuToggleAi() { toggle_('users', 7); }
+function menuToggleAdmin() {
+  const s = selected_('users'), cell = s.sheet.getRange(s.row, 10);
+  cell.setValue(cell.getDisplayValue() === 'admin' ? '' : 'admin');
+}
 function menuToggleBlock() { toggle_('users', 8); }
 function menuHideTest() {
   const s = selected_('tests');
@@ -110,7 +115,9 @@ const ACTIONS = {
   myTests: needUser_(myTests_), saveTest: needUser_(saveTest_), deleteTest: needUser_(deleteTest_),
   setPublic: needUser_(setPublic_), report: needUser_(report_),
   saves: needUser_(saves_), putSave: needUser_(putSave_), deleteSave: needUser_(deleteSave_),
-  generate: needUser_(generate_)
+  generate: needUser_(generate_),
+  adminUsers: needAdmin_(adminUsers_), adminSet: needAdmin_(adminSet_),
+  adminCode: needAdmin_(adminCode_), adminAdd: needAdmin_(adminAdd_)
 };
 
 function doGet() {
@@ -146,6 +153,11 @@ function needUser_(fn) {
   return function (q) { return fn(q, auth_(q) || fail_('auth')); };
 }
 
+/** Роль каждый раз читается из таблицы: снятый админ теряет доступ сразу. */
+function needAdmin_(fn) {
+  return needUser_(function (q, u) { return u.admin ? fn(q, u) : fail_('forbidden'); });
+}
+
 function locked_(fn) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) fail_('busy');
@@ -161,13 +173,13 @@ function locked_(fn) {
 function users_() {
   return rows_('users').map(function (r, i) {
     return { row: i + 2, id: r[0], login: r[1], name: r[2].trim(), salt: r[3], hash: r[4], reset: r[5],
-      ai: r[6] === 'yes', blocked: r[7] === 'yes' };
+      ai: r[6] === 'yes' || r[9] === 'admin', blocked: r[7] === 'yes', created: r[8], admin: r[9] === 'admin' };
   });
 }
 function byLogin_(login) {
   return users_().filter(function (u) { return u.login === login; })[0] || null;
 }
-function self_(u) { return { id: u.id, login: u.login, name: u.name, ai: u.ai }; }
+function self_(u) { return { id: u.id, login: u.login, name: u.name, ai: u.ai, admin: !!u.admin }; }
 
 function cleanLogin_(s) {
   const login = String(s || '').trim().toLowerCase();
@@ -193,7 +205,7 @@ function register_(q) {
     const id = newId_('U-', taken);
     const salt = Utilities.getUuid();
     const u = { id: id, login: login, name: name, salt: salt, hash: hmac_(salt + ':' + key), ai: false };
-    append_('users', [id, login, cell_(name), salt, u.hash, '', 'no', 'no', new Date().toISOString()]);
+    append_('users', [id, login, cell_(name), salt, u.hash, '', 'no', 'no', new Date().toISOString(), '']);
     return { token: token_(u), user: self_(u) };
   });
 }
@@ -253,6 +265,77 @@ function auth_(q) {
   const u = users_().filter(function (x) { return x.id === p[0]; })[0];
   if (!u || u.blocked) return null;
   return hmac_('t:' + p[0] + '.' + p[1] + ':' + u.hash) === p[2] ? u : null;
+}
+
+/* ================= Панель админа ================= */
+
+function aiToday_() {
+  const c = JSON.parse(PropertiesService.getScriptProperties().getProperty('count_ai') || '{}');
+  return c.day === today_() ? c : { all: 0, by: {} };
+}
+function adminUsers_() {
+  const ai = aiToday_(), sum = {};
+  const at = function (id) { return sum[id] = sum[id] || { tests: 0, games: 0, seen: '' }; };
+  const seen = function (x, when) { if (when > x.seen) x.seen = when; };
+  const tests = metas_();
+  tests.forEach(function (t) { const x = at(t.owner); x.tests++; seen(x, t.updated); });
+  let games = 0;
+  saveRows_().forEach(function (s) { const x = at(s.user); x.games += s.games; games += s.games; seen(x, s.updated); });
+  return {
+    users: users_().filter(function (u) { return u.id; }).map(function (u) {
+      const x = at(u.id);
+      return { id: u.id, login: u.login, name: u.name, ai: u.ai, admin: u.admin, blocked: u.blocked, created: u.created,
+        tests: x.tests, games: x.games, seen: x.seen, used: ai.by[u.id] || 0 };
+    }),
+    total: { tests: tests.length, open: tests.filter(function (t) { return t.public === 'yes'; }).length, games: games, ai: ai.all },
+    limit: { one: AI_USER_DAY, all: AI_ALL_DAY }
+  };
+}
+
+const ADMIN_FIELDS = { ai: [7, 'yes', 'no'], blocked: [8, 'yes', 'no'], admin: [10, 'admin', ''] };
+function adminSet_(q, me) {
+  if (!Object.prototype.hasOwnProperty.call(ADMIN_FIELDS, q.field) || typeof q.value !== 'boolean') fail_('bad_request');
+  const f = ADMIN_FIELDS[q.field];
+  return locked_(function () {
+    const u = other_(q, me);
+    // Доступ к ИИ у админа есть всегда, а заблокировать его можно, только сняв роль
+    if (u.admin && q.field !== 'admin') fail_('is_admin');
+    if (u.blocked && q.field === 'admin' && q.value) fail_('blocked');
+    sheet_('users').getRange(u.row, f[0]).setValue(q.value ? f[1] : f[2]);
+    console.log('admin ' + me.id + ': ' + q.field + '=' + q.value + ' для ' + u.id);
+  });
+}
+/** Себя через панель не меняют: так сайт не останется без админа. */
+function other_(q, me) {
+  const u = users_().filter(function (x) { return x.id && x.id === q.id; })[0] || fail_('no_user');
+  if (u.id === me.id) fail_('self');
+  return u;
+}
+function giveCode_(id, row) {
+  const code = randomText_(10);
+  sheet_('users').getRange(row, 6).setValue(hmac_('reset:' + id + ':' + code));
+  return code;
+}
+function adminCode_(q, me) {
+  return locked_(function () {
+    const u = other_(q, me);
+    if (u.admin) fail_('is_admin');
+    console.log('admin ' + me.id + ': код для ' + u.id);
+    return { login: u.login, code: giveCode_(u.id, u.row) };
+  });
+}
+/** Новый аккаунт без пароля: человек задаёт его сам по одноразовому коду. */
+function adminAdd_(q, me) {
+  const login = cleanLogin_(q.login), name = text_(q.name, 60);
+  if (name.length < 2) fail_('name_format');
+  return locked_(function () {
+    const all = users_();
+    if (all.some(function (u) { return u.login === login; })) fail_('login_taken');
+    const id = newId_('U-', all.map(function (u) { return u.id; }));
+    append_('users', [id, login, cell_(name), Utilities.getUuid(), 'none:' + randomText_(20), '', q.ai === true ? 'yes' : 'no', 'no', new Date().toISOString(), '']);
+    console.log('admin ' + me.id + ': новый аккаунт ' + id);
+    return { login: login, code: giveCode_(id, byLogin_(login).row) };
+  });
 }
 
 /* ================= Тесты ================= */
@@ -626,10 +709,11 @@ function newId_(prefix, taken) {
   do { id = prefix + randomText_(8).toUpperCase(); } while (taken.indexOf(id) >= 0);
   return id;
 }
+function today_() { return Utilities.formatDate(new Date(), 'Asia/Almaty', 'yyyy-MM-dd'); }
 /** Дневной счётчик. Вызывать внутри locked_. */
 function spend_(kind, who, maxOne, maxAll, code) {
   const props = PropertiesService.getScriptProperties();
-  const day = Utilities.formatDate(new Date(), 'Asia/Almaty', 'yyyy-MM-dd');
+  const day = today_();
   let c = JSON.parse(props.getProperty('count_' + kind) || '{}');
   if (c.day !== day) c = { day: day, all: 0, by: {} };
   if (c.all >= maxAll || (c.by[who] || 0) >= maxOne) fail_(code);

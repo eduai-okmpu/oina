@@ -105,13 +105,13 @@ function drawTop() {
   const p = location.hash.slice(2).split('/')[0];
   const a = (to, k, glyph) => h('a', { href: '#/' + to, 'aria-current': p === to ? 'page' : null }, icon(glyph,19), t(k));
   const nav = h('nav',{id:'nav'},a('', 'home','home'),a('catalog','catalog','grid'),a('stars','stars','bookmark'),
-    user && [a('my','mine','folder'),a('saves','saves','history')]);
+    user && [a('my','mine','folder'),a('saves','saves','history')], user?.admin && h('a',{href:'#/admin',cls:'only-menu','aria-current':p==='admin'?'page':null},icon('shield',19),t('admin')));
   const toggle = h('button',{type:'button', cls:'burger','aria-label':t('menu'),'aria-expanded':'false','aria-controls':'nav',
     onclick:()=>{const open=nav.classList.toggle('open'); toggle.setAttribute('aria-expanded',String(open));toggle.replaceChildren(icon(open?'close':'menu',24));}},icon('menu',24));
   nav.onclick=()=>{if(nav.classList.contains('open')) toggle.click();};
   document.getElementById('top').replaceChildren(h('div', { cls: 'wrap' },
     h('a', { cls: 'logo', href: '#/' }, h('img',{src:'assets/logo.svg?v=9',alt:''}), 'Ойна'), nav,
-    h('div', { cls: 'who' }, user ? h('a', { href: '#/account',cls:'btn line sm' },icon('user'),h('span',{},user.name))
+    h('div', { cls: 'who' }, user?.admin && h('a',{href:'#/admin',cls:'btn line sm to-admin','aria-label':t('admin'),title:t('admin'),'aria-current':p==='admin'?'page':null},icon('shield'),h('span',{},t('admin'))), user ? h('a', { href: '#/account',cls:'btn line sm' },icon('user'),h('span',{},user.name))
       : [link(t('enter'),'login','quiet sm'), link([t('register'),icon('diagonal',16)],'register','sm')],toggle)));
 }
 document.addEventListener('click',e=>{
@@ -120,8 +120,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape') document.querySelector('#top .burger[aria-expanded="true"]')?.click();
 });
-const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage };
-const PRIVATE = ['my', 'saves', 'account', 'new', 'edit'];
+const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage };
+const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin'];
 let afterLogin = '';
 let lastTest = '', shown = null;
 async function route() {
@@ -380,8 +380,8 @@ function registerPage(show) {
     toast(t('welcome', user.id)); enterDone();
   }, h('p', {}, t('hasAcc') + ' ', h('a', { href: '#/login' }, t('enter'))));
 }
-function recoverPage(show) {
-  const [l, li] = field(t('login'), loginProps), [c, ci] = field(t('code'), { required: true, autocomplete: 'one-time-code' });
+function recoverPage(show, login = '') {
+  const [l, li] = field(t('login'), { ...loginProps, value: login }), [c, ci] = field(t('code'), { required: true, autocomplete: 'one-time-code' });
   const [p, pi] = field(t('newPass'), { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }, t('passHint'));
   formPage(show, t('recT'), [h('p', {}, t('recP')), l, c, p], t('changePass'), async () => {
     signIn(await api('recover', { login: li.value, code: ci.value, key: await passKey(li.value, pi.value) }), false);
@@ -700,5 +700,93 @@ async function editPage(show, id) {
 }
 
 
+/* ---------- басқару панелі ---------- */
+const day = x => { const d = new Date(x); return isNaN(d) ? '' : [d.getDate(), d.getMonth() + 1, d.getFullYear()].map(n => String(n).padStart(2, '0')).join('.'); };
+/** Біржолғы код терезесі: адам құпиясөзін өзі қояды */
+function codeDialog(login, code) {
+  const url = location.href.split('#')[0] + '#/recover/' + login;
+  const d = h('dialog', { cls: 'quick', 'aria-labelledby': 'codeTitle', onclose: () => d.remove() },
+    h('button', { cls: 'close', type: 'button', 'aria-label': t('close'), onclick: () => d.close() }, icon('close')),
+    modeArt('key'), h('h2', { id: 'codeTitle' }, t('codeT')), h('p', {}, t('codeP')),
+    h('dl', { cls: 'facts' }, h('dt', {}, t('login')), h('dd', {}, login), h('dt', {}, t('code')), h('dd', { cls: 'idbox' }, code)),
+    btn(t('copyInvite'), () => copy(t('invite', url, login, code))), h('p', { cls: 'hint' }, t('codeOnce')));
+  document.body.append(d); d.showModal();
+}
+function addDialog(done) {
+  const [n, ni] = field(t('nameOf'), { required: true, minlength: 2, maxlength: 60, autocomplete: 'off' });
+  const [l, li] = field(t('login'), { ...loginProps, autocomplete: 'off' }, t('loginHint'));
+  const ai = h('input', { type: 'checkbox' }), err = h('p', { cls: 'err', role: 'alert' }), ok = h('button', { cls: 'btn' }, t('addUser'));
+  const d = h('dialog', { cls: 'quick', 'aria-labelledby': 'addTitle', onclose: () => d.remove() },
+    h('button', { cls: 'close', type: 'button', 'aria-label': t('close'), onclick: () => d.close() }, icon('close')),
+    modeArt('user'), h('h2', { id: 'addTitle' }, t('addUser')), h('p', {}, t('addP_')),
+    h('form', { onsubmit: async e => {
+      e.preventDefault(); err.textContent = ''; ok.disabled = true;
+      try { const r = await api('adminAdd', { name: ni.value, login: li.value, ai: ai.checked }); d.close(); codeDialog(r.login, r.code); done(); }
+      catch (x) { if (!x.code) console.error(x); err.textContent = errText(x); }
+      ok.disabled = false;
+    } }, n, l, h('label', { cls: 'check' }, ai, t('aiAllow')), err, ok));
+  document.body.append(d); d.showModal(); ni.focus();
+}
+async function adminPage(show) {
+  if (!user.admin) return go('');
+  let data = await api('adminUsers'), pick = 'all';
+  const find = h('input', { type: 'search', placeholder: t('findUser'), 'aria-label': t('findUser') });
+  const count = h('span', { cls: 'counter', 'aria-live': 'polite' }), list = h('div', { cls: 'people' }), sums = h('div', { cls: 'sums' });
+  const kinds = { all: () => true, ai: u => u.ai, noai: u => !u.ai, blocked: u => u.blocked };
+  const tabs = h('div', { cls: 'switch words', role: 'group', 'aria-label': t('filterU') }, Object.keys(kinds).map(k =>
+    h('button', { type: 'button', 'data-k': k, onclick: () => { pick = k; draw(); } }, t('u_' + k))));
+  const sum = (cls, art, n, label, more) => h('div', { cls: 'sum print ' + cls }, h('img', { cls: 'cutout', alt: '', src: 'assets/' + art + '.webp' }), h('strong', {}, String(n)), h('span', {}, label), h('small', {}, more));
+  async function set(u, field, value, control) {
+    control.disabled = true;
+    try {
+      await api('adminSet', { id: u.id, field, value }); u[field] = value;
+      if (field === 'admin') data = await api('adminUsers');
+      toast(t('changedU', u.name)); draw();
+      list.querySelector(`[data-id="${u.id}"] .${field === 'ai' ? 'flip' : 'dots'}`)?.focus({ preventScroll: true });
+    } catch (e) { if (!e.code) console.error(e); toast(errText(e)); control.disabled = false; if (control.type === 'checkbox') control.checked = !value; }
+  }
+  function person(u) {
+    const me = u.id === user.id, flip = h('input', { type: 'checkbox', role: 'switch', cls: 'flip', checked: u.ai, disabled: u.admin || u.blocked, 'aria-label': t('aiFor', u.name),
+      onchange: () => set(u, 'ai', flip.checked, flip) });
+    const act = (label, fn, cls = 'line sm') => { const b = btn(label, () => fn(b), cls); return b; };
+    /* Қауіпті әрекет екі рет басуды сұрайды */
+    const sure = (label, fn, cls) => { let on = 0; return act(label, b => { if (on) return fn(b); on = 1; b.textContent = t('sure'); setTimeout(() => { on = 0; if (!b.disabled) b.textContent = label; }, 4000); }, cls); };
+    const acts = h('div', { cls: 'row acts', hidden: true },
+      !u.admin && act(t('giveCode'), b => busy(b, async () => { const r = await api('adminCode', { id: u.id }); codeDialog(r.login, r.code); })),
+      !u.blocked && sure(t(u.admin ? 'dropAdmin' : 'makeAdmin'), b => set(u, 'admin', !u.admin, b), 'line sm'),
+      !u.admin && (u.blocked ? act(t('unblock'), b => set(u, 'blocked', false, b)) : sure(t('block'), b => set(u, 'blocked', true, b), 'bad sm')));
+    const dots = h('button', { type: 'button', cls: 'dots', 'aria-expanded': 'false', 'aria-label': t('moreFor', u.name), title: t('more'),
+      onclick: () => { acts.hidden = !acts.hidden; dots.setAttribute('aria-expanded', String(!acts.hidden)); } }, icon('dots', 20));
+    return h('article', { cls: 'person' + (u.blocked ? ' off' : ''), 'data-id': u.id },
+      h('b', { cls: 'face', 'aria-hidden': 'true' }, [...u.name][0] || '?'),
+      h('div', { cls: 'whois' }, h('h3', {}, u.name, u.admin && h('span', { cls: 'mark' }, t('isAdmin')), u.blocked && h('span', { cls: 'mark bad' }, t('isBlocked'))),
+        h('p', {}, u.login, h('span', {}, u.id))),
+      h('dl', { cls: 'nums' }, [[t('nTests'), u.tests], [t('nGames'), u.games], [t('aiUsed'), u.used + ' / ' + data.limit.one], [t('since'), day(u.created)]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, String(v))))),
+      h('label', { cls: 'ai-cell' }, h('span', {}, t('aiShort')), flip),
+      me ? h('span', { cls: 'hint its-me' }, t('itsMe')) : [dots, acts]);
+  }
+  function draw() {
+    const w = find.value.trim().toLowerCase(), all = data.users;
+    const got = all.filter(u => kinds[pick](u) && (!w || [u.name, u.login, u.id].join(' ').toLowerCase().includes(w)))
+      .sort((a, b) => (b.id === user.id) - (a.id === user.id) || (a.created < b.created ? 1 : -1));
+    const week = new Date(Date.now() - 7 * 864e5).toISOString();
+    sums.replaceChildren(
+      sum('mode-quiz', 'english', all.length, t('sumUsers'), t('sumNew', all.filter(u => u.created > week).length)),
+      sum('mode-pairs', 'current', all.filter(u => u.ai).length, t('sumAi'), t('sumAiDay', data.total.ai, data.limit.all)),
+      sum('mode-race', 'race', data.total.tests, t('sumTests'), t('sumOpen', data.total.open)),
+      sum('mode-play', 'quiz', data.total.games, t('sumGames'), t('sumActive', all.filter(u => u.seen > week).length)));
+    for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === pick));
+    count.textContent = '(' + got.length + ')';
+    list.replaceChildren(...(got.length ? got.map(person) : [h('div', { cls: 'empty' }, icon('search', 36), h('p', {}, t('noUsers')))]));
+  }
+  find.oninput = draw;
+  draw();
+  document.title = t('admin') + ' | Ойна';
+  await show(h('div', { cls: 'wrap page admin' }, h('div', { cls: 'head' }, h('h1', {}, t('admin')),
+    btn([icon('plus'), t('addUser')], () => addDialog(async () => { data = await api('adminUsers'); draw(); }))),
+    sums, h('div', { cls: 'cat-head' }, h('h2', {}, t('usersT'), count), h('div', { cls: 'filters' }, h('div', { cls: 'search' }, icon('search', 20), find), tabs)),
+    h('p', { cls: 'hint local' }, t('aiAdults')), list));
+}
+
 route();
-if (token) api('me').then(r => { user = r.user; let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {} store.set('oina_user', JSON.stringify(user), keep); drawTop(); }).catch(() => {});
+if (token) api('me').then(r => { const had = user; user = r.user; const changed = !had || had.ai !== user.ai || had.admin !== user.admin; let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {} store.set('oina_user', JSON.stringify(user), keep); drawTop(); if (changed && ['#/new', '#/admin'].includes(location.hash)) route(); }).catch(() => {});
