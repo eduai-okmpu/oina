@@ -55,5 +55,5 @@ label>input.flip{appearance:none;margin:0;flex:none;width:52px;height:30px;borde
  .ai-cell{grid-column:1/-1;justify-content:space-between;border-top:1px solid var(--edge);padding-top:12px}
  .whois p span{display:block;margin:0}.acts .btn{flex:1 1 auto}
 }
-@media(max-width:960px){.admin .filters{grid-template-columns:minmax(0,1fr)}.admin .switch{grid-column:1/-1;min-width:0}}
+@media(max-width:960px){.admin .filters{grid-template-columns:minmax(0,1fr)}.admin .search,.admin .switch{grid-area:auto/1/auto/-1;min-width:0}}
 @media(max-width:760px){.dots{width:40px;height:40px;margin-right:-6px}}
