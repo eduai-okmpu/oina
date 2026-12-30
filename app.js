@@ -78,6 +78,13 @@ function signIn(r, keep) {
   token = r.token; user = r.user;
   store.set('oina_token', token, keep); store.set('oina_user', JSON.stringify(user), keep);
 }
+/** Сервер жіберген соңғы мәліметті сақтау */
+function keepUser(u) {
+  if (!token) return;
+  user = { ...user, ...u };
+  let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {}
+  store.set('oina_user', JSON.stringify(user), keep);
+}
 function signOut() { token = null; user = null; draft = null; store.del('oina_token'); store.del('oina_user'); drawTop(); }
 const go = p => { if (location.hash === '#/' + p) route(); else location.hash = '#/' + p; };
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -105,13 +112,13 @@ function drawTop() {
   const p = location.hash.slice(2).split('/')[0];
   const a = (to, k, glyph) => h('a', { href: '#/' + to, 'aria-current': p === to ? 'page' : null }, icon(glyph,19), t(k));
   const nav = h('nav',{id:'nav'},a('', 'home','home'),a('catalog','catalog','grid'),a('stars','stars','bookmark'),
-    user && [a('my','mine','folder'),a('saves','saves','history')], user?.admin && h('a',{href:'#/admin',cls:'only-menu','aria-current':p==='admin'?'page':null},icon('shield',19),t('admin')));
+    user && [a('my','mine','folder'),a('saves','saves','history')], user && h('a',{href:'#/avatars',cls:'only-menu','aria-current':p==='avatars'?'page':null},icon('user',19),t('avatars')), user?.admin && h('a',{href:'#/admin',cls:'only-menu','aria-current':p==='admin'?'page':null},icon('shield',19),t('admin')));
   const toggle = h('button',{type:'button', cls:'burger','aria-label':t('menu'),'aria-expanded':'false','aria-controls':'nav',
     onclick:()=>{const open=nav.classList.toggle('open'); toggle.setAttribute('aria-expanded',String(open));toggle.replaceChildren(icon(open?'close':'menu',24));}},icon('menu',24));
   nav.onclick=()=>{if(nav.classList.contains('open')) toggle.click();};
   document.getElementById('top').replaceChildren(h('div', { cls: 'wrap' },
     h('a', { cls: 'logo', href: '#/' }, h('img',{src:'assets/logo.svg?v=9',alt:''}), 'Ойна'), nav,
-    h('div', { cls: 'who' }, user?.admin && h('a',{href:'#/admin',cls:'btn line sm to-admin','aria-label':t('admin'),title:t('admin'),'aria-current':p==='admin'?'page':null},icon('shield'),h('span',{},t('admin'))), user ? h('a', { href: '#/account',cls:'btn line sm' },icon('user'),h('span',{},user.name))
+    h('div', { cls: 'who' }, user?.admin && h('a',{href:'#/admin',cls:'btn line sm to-admin','aria-label':t('admin'),title:t('admin'),'aria-current':p==='admin'?'page':null},icon('shield'),h('span',{},t('admin'))), user ? [h('a',{href:'#/avatars',cls:'btn line sm purse','aria-label':t('purse',user.coins||0),title:t('avatars'),'aria-current':p==='avatars'?'page':null},coin(),h('b',{},String(user.coins||0))), h('a', { href: '#/account',cls:'btn line sm me'+(user.avatar?' pic':''),'aria-label':user.name },user.avatar?face(user):icon('user'),h('span',{},user.name))]
       : [link(t('enter'),'login','quiet sm'), link([t('register'),icon('diagonal',16)],'register','sm')],toggle)));
 }
 document.addEventListener('click',e=>{
@@ -120,8 +127,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape') document.querySelector('#top .burger[aria-expanded="true"]')?.click();
 });
-const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage };
-const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin'];
+const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage };
+const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin', 'avatars'];
 let afterLogin = '';
 let lastTest = '', shown = null;
 async function route() {
@@ -391,7 +398,7 @@ function recoverPage(show, login = '') {
 function account(show) {
   const [o, oi] = field(t('oldPass'), { type: 'password', autocomplete: 'current-password', required: true });
   const [p, pi] = field(t('newPass'), { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }, t('passHint'));
-  formPage(show, user.name, [h('div', {}, h('p', { cls: 'hint' }, t('yourId')), h('p', { cls: 'idbox' }, user.id)),
+  formPage(show, user.name, [h('div', { cls: 'self' }, face(user, 'large'), h('div', {}, h('p', { cls: 'hint' }, t('yourId')), h('p', { cls: 'idbox' }, user.id), link(t('changeAva'), 'avatars', 'line sm'))),
     h('p', {}, t('login') + ': ' + user.login), btn(t('exit'), () => { signOut(); go(''); }, 'line'), h('h2', { style: 'margin-top:12px' }, t('changePass')), o, p],
   t('changePass'), async () => {
     let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {}
@@ -700,6 +707,63 @@ async function editPage(show, id) {
 }
 
 
+/* ---------- аватарлар мен тиындар ---------- */
+const PAPER = ['#ded7ff', '#c6ecd8', '#ffc6ae', '#ffe490', '#c6ddfb', '#facbd9'], INK = ['#5932c8', '#17614a', '#8b3517', '#6d4c00', '#2a4f94', '#94304f'];
+const avaAt = id => AVATARS.findIndex(a => a[0] === id);
+const avaImg = id => h('img', { alt: '', draggable: 'false', loading: 'lazy', src: 'assets/avatars/' + id + '.webp' });
+const coin = () => h('img', { cls: 'coin', alt: '', src: 'assets/coin.webp', draggable: 'false' });
+/** Дөңгелек аватар. Сурет таңдалмаса, аттың бірінші әрпі шығады */
+function face(u, cls = '') {
+  const i = avaAt(u.avatar), k = i >= 0 ? i % 6 : [...(u.id || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % 6;
+  return h('b', { cls: 'face ' + cls + (i >= 0 ? ' pic' : ''), 'aria-hidden': 'true', style: `background:${PAPER[k]};color:${INK[k]}` }, i >= 0 ? avaImg(u.avatar) : [...u.name][0] || '?');
+}
+async function avatarsPage(show) {
+  keepUser((await api('me')).user);
+  let pick = 'all';
+  const has = a => !a[2] || user.owned.includes(a[0]);
+  const kinds = { all: () => true, mine: has, near: a => !has(a) && a[2] <= user.coins };
+  const top = h('section', { cls: 'closet print' }), grid = h('div', { cls: 'avas' }), count = h('span', { cls: 'counter', 'aria-live': 'polite' });
+  const tabs = h('div', { cls: 'switch words', role: 'group', 'aria-label': t('filterA') }, Object.keys(kinds).map(k => h('button', { type: 'button', 'data-k': k, onclick: () => { pick = k; draw(); } }, t('a_' + k))));
+  const done = r => { keepUser(r.user); drawTop(); draw(); };
+  async function wear(id, b) {
+    b.disabled = true;
+    try { done(await api('setAvatar', { id })); toast(t('avaSet'), true); popPaper(top.querySelector('.face')); grid.querySelector(`[data-id="${id}"]`)?.focus({ preventScroll: true }); }
+    catch (e) { if (!e.code) console.error(e); toast(errText(e)); b.disabled = false; }
+  }
+  function offer(a, i) {
+    const lack = a[2] - user.coins, err = h('p', { cls: 'err', role: 'alert' });
+    const buy = btn([coin(), t('buyFor', a[2])], async () => {
+      buy.disabled = true; err.textContent = '';
+      try { const r = await api('buyAvatar', { id: a[0] }); d.close(); done(r); toast(t('avaBought', a[1]), true); popPaper(top.querySelector('.face'), true); scrollTo({ top: 0, behavior: calm() ? 'instant' : 'smooth' }); }
+      catch (e) { if (!e.code) console.error(e); err.textContent = errText(e); buy.disabled = false; }
+    });
+    const d = h('dialog', { cls: 'quick offer', 'aria-labelledby': 'avaTitle', onclose: () => d.remove() },
+      h('button', { cls: 'close', type: 'button', 'aria-label': t('close'), onclick: () => d.close() }, icon('close')),
+      h('div', { cls: 'ava-art print', style: `--stock:${PAPER[i % 6]}` }, avaImg(a[0])), h('h2', { id: 'avaTitle' }, a[1]),
+      h('p', {}, lack > 0 ? t('lack', lack) : t('after', user.coins - a[2])),
+      lack > 0 ? link([icon('play', 16), t('earn')], 'catalog') : buy, err);
+    document.body.append(d); d.showModal();
+  }
+  function draw() {
+    const now = avaAt(user.avatar);
+    top.replaceChildren(face(user, 'huge'), h('div', { cls: 'closet-say' }, h('h1', {}, t('avatars')), h('p', {}, t('coinHow')),
+      h('div', { cls: 'row' }, h('span', { cls: 'balance' }, coin(), h('strong', {}, String(user.coins)), t('coinWord')), now >= 0 && btn(t('avaOff'), e => wear('', e.currentTarget), 'line sm'))));
+    for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === pick));
+    const got = AVATARS.map((a, i) => [a, i]).filter(([a]) => kinds[pick](a));
+    count.textContent = '(' + got.length + ')';
+    grid.replaceChildren(...(got.length ? got.map(([a, i]) => {
+      const on = user.avatar === a[0], mine = has(a);
+      const b = h('button', { type: 'button', cls: 'ava' + (mine ? '' : ' shut') + (on ? ' on' : ''), 'data-id': a[0], 'aria-pressed': mine ? String(on) : null, style: `--stock:${PAPER[i % 6]}`, onclick: () => mine ? !on && wear(a[0], b) : offer(a, i) },
+        h('span', { cls: 'ava-art print' }, avaImg(a[0])), h('strong', {}, a[1]),
+        h('span', { cls: 'price' }, on ? [icon('tick', 16), t('avaOn')] : mine ? t('avaPick') : [coin(), String(a[2])]));
+      return b;
+    }) : [h('div', { cls: 'empty' }, h('p', {}, t('noNear')), link(t('earn'), 'catalog'))]));
+  }
+  draw();
+  document.title = t('avatars') + ' | Ойна';
+  await show(h('div', { cls: 'wrap page' }, top, h('div', { cls: 'cat-head' }, h('h2', {}, t('avaAll'), count), tabs), grid));
+}
+
 /* ---------- басқару панелі ---------- */
 const day = x => { const d = new Date(x); return isNaN(d) ? '' : [d.getDate(), d.getMonth() + 1, d.getFullYear()].map(n => String(n).padStart(2, '0')).join('.'); };
 /** Біржолғы код терезесі: адам құпиясөзін өзі қояды */
@@ -757,7 +821,7 @@ async function adminPage(show) {
     const dots = h('button', { type: 'button', cls: 'dots', 'aria-expanded': 'false', 'aria-label': t('moreFor', u.name), title: t('more'),
       onclick: () => { acts.hidden = !acts.hidden; dots.setAttribute('aria-expanded', String(!acts.hidden)); } }, icon('dots', 20));
     return h('article', { cls: 'person' + (u.blocked ? ' off' : ''), 'data-id': u.id },
-      h('b', { cls: 'face', 'aria-hidden': 'true' }, [...u.name][0] || '?'),
+      face(u),
       h('div', { cls: 'whois' }, h('h3', {}, u.name, u.admin && h('span', { cls: 'mark' }, t('isAdmin')), u.blocked && h('span', { cls: 'mark bad' }, t('isBlocked'))),
         h('p', {}, u.login, h('span', {}, u.id))),
       h('dl', { cls: 'nums' }, [[t('nTests'), u.tests], [t('nGames'), u.games], [t('aiUsed'), u.used + ' / ' + data.limit.one], [t('since'), day(u.created)]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, String(v))))),
@@ -770,10 +834,10 @@ async function adminPage(show) {
       .sort((a, b) => (b.id === user.id) - (a.id === user.id) || (a.created < b.created ? 1 : -1));
     const week = new Date(Date.now() - 7 * 864e5).toISOString();
     sums.replaceChildren(
-      sum('mode-quiz', 'english', all.length, t('sumUsers'), t('sumNew', all.filter(u => u.created > week).length)),
-      sum('mode-pairs', 'current', all.filter(u => u.ai).length, t('sumAi'), t('sumAiDay', data.total.ai, data.limit.all)),
-      sum('mode-race', 'race', data.total.tests, t('sumTests'), t('sumOpen', data.total.open)),
-      sum('mode-play', 'quiz', data.total.games, t('sumGames'), t('sumActive', all.filter(u => u.seen > week).length)));
+      sum('mode-play', 'people', all.length, t('sumUsers'), t('sumNew', all.filter(u => u.created > week).length)),
+      sum('mode-pairs', 'robot', all.filter(u => u.ai).length, t('sumAi'), t('sumAiDay', data.total.ai, data.limit.all)),
+      sum('mode-race', 'books', data.total.tests, t('sumTests'), t('sumOpen', data.total.open)),
+      sum('mode-sky', 'joystick', data.total.games, t('sumGames'), t('sumActive', all.filter(u => u.seen > week).length)));
     for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === pick));
     count.textContent = '(' + got.length + ')';
     list.replaceChildren(...(got.length ? got.map(person) : [h('div', { cls: 'empty' }, icon('search', 36), h('p', {}, t('noUsers')))]));
@@ -788,4 +852,4 @@ async function adminPage(show) {
 }
 
 route();
-if (token) api('me').then(r => { const had = user; user = r.user; const changed = !had || had.ai !== user.ai || had.admin !== user.admin; let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {} store.set('oina_user', JSON.stringify(user), keep); drawTop(); if (changed && ['#/new', '#/admin'].includes(location.hash)) route(); }).catch(() => {});
+if (token) api('me').then(r => { const had = user; keepUser(r.user); const changed = !had || had.ai !== user.ai || had.admin !== user.admin; drawTop(); if (changed && ['#/new', '#/admin'].includes(location.hash)) route(); }).catch(() => {});

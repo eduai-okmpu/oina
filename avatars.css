@@ -1,0 +1,40 @@
+/* Аватарлар мен тиындар */
+.face{display:grid;place-items:center;flex:none;width:50px;height:50px;border-radius:50%;overflow:hidden;font:italic 600 25px/1 Lora,serif}
+.face img{width:104%;height:104%;object-fit:contain;object-position:center bottom;align-self:end}
+.face.large{width:92px;height:92px;font-size:46px}
+.face.huge{width:clamp(130px,15vw,196px);height:clamp(130px,15vw,196px);font-size:90px;border:5px solid #fffefa}
+.coin{width:22px;height:auto;flex:none}
+.who .me.pic{padding-left:6px}.who .me .face{width:32px;height:32px;font-size:17px}
+.who .purse{padding-inline:12px;gap:7px}.purse b{font-weight:680;font-variant-numeric:tabular-nums}
+.purse:hover .coin{animation:spin .5s var(--bounce)}
+@keyframes spin{50%{transform:scaleX(.1)}}
+.purse[aria-current]{background:var(--sky);border-color:transparent}
+.self{display:flex;align-items:center;gap:20px}.self .btn{margin-top:8px}
+.closet{display:flex;align-items:center;gap:clamp(20px,4vw,54px);background:#dfd6ff;border-radius:28px;padding:34px 4.6%;margin-bottom:44px}
+.closet:before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(#59469a21 1px,transparent 1px),linear-gradient(90deg,#59469a21 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(100deg,transparent 30%,#000)}
+.closet p{max-width:34em;margin:12px 0 20px;color:#423953;font-weight:465;line-height:1.48}
+.balance{display:inline-flex;align-items:center;gap:9px;background:#fffefa;border-radius:14px;padding:7px 18px 7px 10px;font-weight:580}
+.balance .coin{width:38px}.balance strong{font:italic 600 30px/1 Lora,serif;font-variant-numeric:lining-nums}
+.avas{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:16px}
+.avas .empty{grid-column:1/-1}
+.ava{display:grid;gap:3px;text-align:left;background:#fff;border:1px solid var(--edge);border-radius:18px;padding:7px 7px 13px;transition:transform .3s var(--bounce),border-color .2s}
+.ava:hover{transform:translateY(-3px);border-color:#c9bfe9}
+.ava.on{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue)}
+.ava-art{display:grid;place-items:end center;aspect-ratio:1;border-radius:13px;background:var(--stock);background-image:linear-gradient(#fff5 1px,transparent 1px),linear-gradient(90deg,#fff5 1px,transparent 1px);background-size:24px 24px}
+.ava-art img{width:93%;height:93%;object-fit:contain;object-position:center bottom;grid-area:1/1;transition:transform .4s var(--bounce);min-height:0}
+.ava:hover .ava-art img{transform:translateY(-3%) rotate(-3deg) scale(1.05)}
+.ava strong{font-size:16px;font-weight:660;letter-spacing:-.03em;padding:9px 8px 0;line-height:1.2}
+.price{display:flex;align-items:center;gap:6px;min-height:24px;padding:0 8px;font-size:14px;font-weight:560;color:var(--soft)}
+.shut .price{color:var(--ink);font-weight:680}.ava.on .price{color:var(--blue)}
+.shut .ava-art img{opacity:.62}.shut:hover .ava-art img{opacity:1}
+.offer .ava-art{width:190px;border-radius:18px}.offer .btn .coin{width:26px}
+.won{display:flex;align-items:center;gap:10px;background:#fffefa;border-radius:16px;padding:8px 20px 8px 10px;color:var(--ink);text-decoration:none;font-size:15px;animation:arrive .45s var(--bounce)}
+.won .coin{width:44px;animation:toss .8s cubic-bezier(.3,.7,.4,1)}.won strong{font-size:20px;font-weight:700}
+@keyframes toss{0%{transform:translateY(0) scaleX(1)}25%{transform:translateY(-34px) scaleX(.1)}50%{transform:translateY(-46px) scaleX(1)}75%{transform:translateY(-26px) scaleX(.1)}}
+@media(max-width:760px){
+ .closet{padding:22px 18px;border-radius:22px;gap:18px;align-items:flex-start;margin-bottom:30px}.closet .face.huge{width:96px;height:96px;font-size:48px;border-width:4px}
+ .closet p{font-size:14px;margin:8px 0 14px}
+ .avas{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}.ava{border-radius:15px;padding:5px 5px 9px}.ava strong{font-size:14px;padding:6px 5px 0}.price{font-size:13px;padding:0 5px}
+ .who .purse{padding:7px 9px}
+}
+@media(max-width:480px){.who .me.pic span{display:none}.who .me.pic{padding:3px;border-radius:50%}}

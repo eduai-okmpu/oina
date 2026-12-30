@@ -4,7 +4,7 @@
  * @OnlyCurrentDoc
  */
 const HEADS = {
-  users: ['id', 'login', 'name', 'salt', 'hash', 'reset', 'ai', 'blocked', 'created', 'role'],
+  users: ['id', 'login', 'name', 'salt', 'hash', 'reset', 'ai', 'blocked', 'created', 'role', 'coins', 'avatar', 'owned', 'earned'],
   tests: ['id', 'owner', 'title', 'subject', 'grade', 'lang', 'questions', 'public', 'reports',
     'created', 'updated', 'json1', 'json2', 'json3', 'json4', 'json5', 'json6', 'json7', 'json8', 'json9', 'json10'],
   saves: ['user', 'test', 'mode', 'best', 'last', 'games', 'state', 'updated']
@@ -19,6 +19,16 @@ const AI_ALL_DAY = 300;     // генераций в день на весь са
 // Порядок попыток. Gemma 4 всегда первая; Flash-Lite отвечает, когда Gemma перегружена у Google
 const AI_MODELS = ['gemma-4-26b-a4b-it', 'gemini-3.5-flash-lite', 'gemma-4-31b-it'];
 const SAMPLE = /^S-\d{1,2}$/;  // готовые игры лежат на самом сайте, не в таблице
+const COINS_DAY = 60;       // монет в день на человека
+// Аватары и цены в монетах. 0 значит, что аватар доступен всем. Тот же список лежит в avatars.js на сайте
+const AVATARS = {
+  fox: 0, owl: 0, cat: 0, student: 0, muse: 0, cactus: 0, hare: 30, hedgehog: 30,
+  horse: 30, camel: 30, swan: 30, koala: 30, flask: 30, philosopher: 30, microscope: 30, wolf: 60,
+  bear: 60, marmot: 60, raven: 60, panda: 60, penguin: 60, artist: 60, grandma: 60, telescope: 60,
+  ammonite: 60, eagle: 120, saiga: 120, tiger: 120, tortoise: 120, elephant: 120, giraffe: 120, cockatoo: 120,
+  chameleon: 120, listener: 120, poet: 120, saturn: 120, lion: 250, frog: 250, octopus: 250, warrior: 250,
+  joker: 250, rocket: 250, 'snow-leopard': 400, robot: 400, astronaut: 400
+};
 const TOKEN_DAYS = 30;
 const MODES = ['quiz', 'pairs', 'race'];
 const SUBJECTS = ['physics', 'math', 'informatics', 'chemistry', 'biology', 'geography',
@@ -116,6 +126,7 @@ const ACTIONS = {
   setPublic: needUser_(setPublic_), report: needUser_(report_),
   saves: needUser_(saves_), putSave: needUser_(putSave_), deleteSave: needUser_(deleteSave_),
   generate: needUser_(generate_),
+  setAvatar: needUser_(setAvatar_), buyAvatar: needUser_(buyAvatar_),
   adminUsers: needAdmin_(adminUsers_), adminSet: needAdmin_(adminSet_),
   adminCode: needAdmin_(adminCode_), adminAdd: needAdmin_(adminAdd_)
 };
@@ -173,13 +184,18 @@ function locked_(fn) {
 function users_() {
   return rows_('users').map(function (r, i) {
     return { row: i + 2, id: r[0], login: r[1], name: r[2].trim(), salt: r[3], hash: r[4], reset: r[5],
-      ai: r[6] === 'yes' || r[9] === 'admin', blocked: r[7] === 'yes', created: r[8], admin: r[9] === 'admin' };
+      ai: r[6] === 'yes' || r[9] === 'admin', blocked: r[7] === 'yes', created: r[8], admin: r[9] === 'admin',
+      coins: Math.max(0, Math.floor(Number(r[10])) || 0), avatar: hasAvatar_(r[11]) ? r[11] : '',
+      owned: r[12].split(',').filter(hasAvatar_), earned: r[13] };
   });
 }
 function byLogin_(login) {
   return users_().filter(function (u) { return u.login === login; })[0] || null;
 }
-function self_(u) { return { id: u.id, login: u.login, name: u.name, ai: u.ai, admin: !!u.admin }; }
+function self_(u) {
+  return { id: u.id, login: u.login, name: u.name, ai: u.ai, admin: !!u.admin,
+    coins: u.coins || 0, avatar: u.avatar || '', owned: u.owned || [] };
+}
 
 function cleanLogin_(s) {
   const login = String(s || '').trim().toLowerCase();
@@ -267,6 +283,55 @@ function auth_(q) {
   return hmac_('t:' + p[0] + '.' + p[1] + ':' + u.hash) === p[2] ? u : null;
 }
 
+/* ================= Монеты и аватары ================= */
+
+function hasAvatar_(id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(AVATARS, id); }
+/** Вызывать внутри locked_, с человеком, которого только что прочитали из таблицы. */
+function putWallet_(u) {
+  sheet_('users').getRange(u.row, 11, 1, 4).setNumberFormat('@')
+    .setValues([[String(u.coins), u.avatar, u.owned.join(','), u.earned]]);
+}
+function fresh_(id) { return users_().filter(function (x) { return x.id === id; })[0] || fail_('auth'); }
+
+/** Монеты за законченную игру: 5 за участие, до 10 за результат, 5 за рекорд. Дневной предел сдерживает накрутку. */
+function reward_(id, mode, score, questions, record) {
+  if (questions < 4 || score <= 0) return { coins: 0 };
+  const top = { quiz: 1000, pairs: 100 }[mode];
+  const want = 5 + (top ? Math.round(10 * Math.min(1, score / (top * questions))) : 5) + (record ? 5 : 0);
+  const u = fresh_(id), p = u.earned.split('|');
+  const had = p[0] === today_() ? Number(p[1]) || 0 : 0;
+  const coins = Math.max(0, Math.min(want, COINS_DAY - had));
+  if (coins) {
+    u.coins += coins; u.earned = today_() + '|' + (had + coins);
+    putWallet_(u);
+  }
+  return { coins: coins, balance: u.coins, full: had + coins >= COINS_DAY };
+}
+function setAvatar_(q, me) {
+  if (q.id !== '' && !hasAvatar_(q.id)) fail_('bad_request');
+  return locked_(function () {
+    const u = fresh_(me.id);
+    if (q.id && AVATARS[q.id] && u.owned.indexOf(q.id) < 0) fail_('not_owned');
+    u.avatar = q.id;
+    putWallet_(u);
+    return { user: self_(u) };
+  });
+}
+function buyAvatar_(q, me) {
+  if (!hasAvatar_(q.id)) fail_('bad_request');
+  return locked_(function () {
+    const u = fresh_(me.id), price = AVATARS[q.id];
+    if (price && u.owned.indexOf(q.id) < 0) {
+      if (u.coins < price) fail_('no_coins');
+      u.coins -= price;
+      u.owned.push(q.id);
+    }
+    u.avatar = q.id;
+    putWallet_(u);
+    return { user: self_(u) };
+  });
+}
+
 /* ================= Панель админа ================= */
 
 function aiToday_() {
@@ -285,6 +350,7 @@ function adminUsers_() {
     users: users_().filter(function (u) { return u.id; }).map(function (u) {
       const x = at(u.id);
       return { id: u.id, login: u.login, name: u.name, ai: u.ai, admin: u.admin, blocked: u.blocked, created: u.created,
+        avatar: u.avatar, coins: u.coins,
         tests: x.tests, games: x.games, seen: x.seen, used: ai.by[u.id] || 0 };
     }),
     total: { tests: tests.length, open: tests.filter(function (t) { return t.public === 'yes'; }).length, games: games, ai: ai.all },
@@ -564,8 +630,9 @@ function putSave_(q, u) {
   const score = done ? q.score : 0;
   if (!Number.isInteger(score) || score < 0 || score > 1000000) fail_('bad_request');
   return locked_(function () {
+    let test = null;
     if (!SAMPLE.test(q.test)) {
-      const test = metas_().find(t=>t.id === q.test && (t.public === 'yes' || t.owner === u.id));
+      test = metas_().find(t=>t.id === q.test && (t.public === 'yes' || t.owner === u.id));
       if (!test) fail_('not_found');
       const version = done ? q.version : value.v;
       if (version && version !== test.updated) fail_('changed');
@@ -577,7 +644,10 @@ function putSave_(q, u) {
       String(games), state, new Date().toISOString()];
     if (s) sheet_('saves').getRange(s.row, 1, 1, row.length).setValues([row]);
     else append_('saves', row);
-    return { best:best, record:done && games>1 && score>before, games:games };
+    const record = done && games>1 && score>before;
+    // У готовых игр сайта по 8 вопросов
+    return Object.assign({ best:best, record:record, games:games },
+      done ? reward_(u.id, q.mode, score, test ? test.questions : 8, record) : {});
   });
 }
 function deleteSave_(q, u) {

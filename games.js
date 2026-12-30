@@ -109,6 +109,10 @@ async function playPage(show,id,mode,resume){
     try{
       const r=await api('putSave',{test:id,mode,score,version:card.updated});
       best.textContent=(r.record?t('record')+' · ':'')+(mode==='race'?t('saved'):t('best',r.best));
+      if(r.balance!==undefined){
+        keepUser({coins:r.balance});
+        best.after(h('a',{cls:'won',href:'#/avatars'},coin(),h('strong',{},r.coins?'+'+r.coins:t('coinFull')),h('span',{},t('balance',r.balance))));
+      }
     }catch(e){best.textContent=errText(e);}
   };
   g.end=finishScreen;
