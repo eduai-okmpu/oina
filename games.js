@@ -62,7 +62,7 @@ function validResume(state,mode,test){
 }
 async function playPage(show,id,mode,resume){
   if(!modes.includes(mode))return go('test/'+id);
-  const [{card,test},sv]=await Promise.all([getTest(id),resume&&user?getSaves():null]);
+  const [{card,test},sv]=await Promise.all([getTest(id),resume&&user?getSaves():null,need('sound.js').catch(()=>{})]);
   let state=sv?.find(x=>x.card.id===id&&x.mode===mode)?.state;
   if(state&&(state.v!==card.updated||!validResume(state,mode,test))){state=null;toast(t('changed'));}
   if(mode==='pairs'?pairsOf(test).length<2:test.questions.length<(mode==='race'?4:1))return go('test/'+id);
@@ -82,7 +82,7 @@ async function playPage(show,id,mode,resume){
     }
   };
   const quit=()=>go('test/'+id);
-  const finishScreen=async(score,content,practice)=>{
+  const finishScreen=async(score,content,practice,more={})=>{
     g.over=true;g.keys=null;cancelAnimationFrame(g.raf);
     const best=h('p',{cls:'best',role:'status'},user?t('wait'):h('a',{href:'#/login',onclick:()=>afterLogin='test/'+id},t('guest')));
     const pot=qazan('qazan tall',12,75);
@@ -93,6 +93,7 @@ async function playPage(show,id,mode,resume){
       h('p',{cls:'result-title'},t(mode+'Short'),' · ',rich(card.title)),
       content, actions,best,pot.el);
     g.render(g.top(), panel);
+    sfx('fanfare');
     pot.pour(Math.min(72,Math.max(5,score/(mode==='quiz'?175:10))),38);
     popPaper(panel.querySelector('h1'),true);
     const big=panel.querySelector('.big');
@@ -107,8 +108,9 @@ async function playPage(show,id,mode,resume){
     }
     if(!user)return;
     try{
-      const r=await api('putSave',{test:id,mode,score,version:card.updated});
+      const r=await api('putSave',{test:id,mode,score,version:card.updated,title:card.title,...more});
       best.textContent=(r.record?t('record')+' · ':'')+(mode==='race'?t('saved'):t('best',r.best));
+      if(r.history)actions.append(link([icon('history',18),t('history')],'history/'+r.history,'line'));
       if(r.balance!==undefined){
         keepUser({coins:r.balance});
         best.after(h('a',{cls:'won',href:'#/avatars'},coin(),h('strong',{},r.coins?'+'+r.coins:t('coinFull')),h('span',{},t('balance',r.balance))));
@@ -155,6 +157,7 @@ async function playPage(show,id,mode,resume){
     h('div',{cls:'game-brand'},h('img',{src:'assets/logo.svg',alt:''}),'Ойна'),
     h('span',{cls:'play-name'},rich(card.title)),
     document.fullscreenEnabled&&control('fullscreen',t('screen'),fullscreen),
+    soundButton('oina_sound'),
     !g.over&&control('pause',t('pause'),()=>pause()),
     btn([icon('quit',18),t('quit')],g.over?quit:()=>pause(true),'line sm leave'));
   document.addEventListener('keydown',e=>{
@@ -172,7 +175,7 @@ async function playPage(show,id,mode,resume){
 }
 
 function askEl(g,q,seconds,answer,next,last){
-  const order=shuffle(q.options.map((_,i)=>i));
+  const order=optionOrder(q);
   const timer=h('div',{cls:'time-left'},icon('quiz',21),h('span',{},seconds));
   const strip=h('div',{cls:'time-strip'},h('b'));
   const feedback=h('div',{cls:'say',role:'status'});
@@ -196,7 +199,8 @@ function askEl(g,q,seconds,answer,next,last){
       if(right||wrong)b.append(icon(right?'tick':'close',24));
     });
     const goodButton=buttons[order.indexOf(q.correct)];
-    const bonus=answer(ok,fraction);
+    const bonus=answer(ok,fraction,choice);
+    sfx(ok?'good':'bad');
     if(ok)popPaper(goodButton);
     feedback.classList.add(ok?'yes':'no');
     feedback.append(h('strong',{},ok?[t('right_'),bonus?'  +'+bonus:'']:choice===null?t('timeUpShort'):t('missShort')),
@@ -207,7 +211,7 @@ function askEl(g,q,seconds,answer,next,last){
     g.keys=null;
   };
   const buttons=order.map((i,k)=>h('button',{type:'button',cls:'ans',style:'--i:'+k,onclick:()=>finish(i)},
-    h('b',{},LETTERS[k]), rich(q.options[i]),h('kbd',{},String(k+1))));
+    h('b',{},optionMark(q,k)), rich(q.options[i]),h('kbd',{},String(k+1))));
   g.keys=e=>{const k=Number(e.key)-1;if(k>=0&&k<buttons.length)finish(order[k]);};
   if(seconds){
     g.clockRunning=true;
@@ -223,7 +227,7 @@ function askEl(g,q,seconds,answer,next,last){
     };
     g.raf=requestAnimationFrame(tick);
   }
-  return h('div',{cls:'stage'},head,h('div',{cls:'answers'},buttons),
+  return h('div',{cls:'stage'},head,h('div',{cls:'answers'+(isTf(q)?' tf':'')},buttons),
     h('div',{cls:'foot-row'},feedback,controls));
 }
 
@@ -237,7 +241,9 @@ function quiz(g){
       st.bad.map(i=>h('article',{},h('p',{},rich(Q[i].text)),h('strong',{},rich(Q[i].options[Q[i].correct])),
         Q[i].explanation&&h('p',{cls:'hint'},rich(Q[i].explanation))))):null;
     g.end(st.score,[h('h1',{},t('resT')),h('div',{cls:'big'},String(st.score)),h('p',{},t('correctN',Q.length-st.bad.length,Q.length)),
-      badge('bolt',t('longest',st.peak)),review],st.bad.length?retry:null);
+      badge('bolt',t('longest',st.peak)),review],st.bad.length?retry:null,
+      // Барлық сұрақтың жауабы белгілі болса ғана тарихқа жазылады
+      st.log&&st.log.split(',').length===Q.length?{answers:st.log,right:Q.length-st.bad.length}:{});
     firstResult=g.box.querySelector('.result');
   }
   function draw(){
@@ -253,10 +259,11 @@ function quiz(g){
     const hud=h('div',{cls:'game-row'},
       h('strong',{},practice?t('review'):t('question',i+1,order.length)),progress,!practice&&[streak,points]);
     g.snapshot=()=>st;
-    g.render(g.top(),hud,askEl(g,Q[order[i]],practice?0:st.sec,(ok,fraction)=>{
+    g.render(g.top(),hud,askEl(g,Q[order[i]],practice?0:st.sec,(ok,fraction,choice)=>{
       const mark=progress.querySelector('.here');
       if(mark)mark.className=ok?'done':'missed';
       if(practice){practiceIndex++;return;}
+      st.log=(st.log?st.log+',':'')+order[i]+':'+(choice===null?-1:choice);
       const add=ok?500+Math.round(fraction*500):0;
       if(ok){
         st.score+=add;st.streak++;st.peak=Math.max(st.peak,st.streak);
@@ -329,7 +336,7 @@ function pairs(g){
       const l=b.side==='left'?b:selected, r=b.side==='right'?b:selected;
       deselect();
       if(P[l.p].right===P[r.p].right){
-        matchedPair(l,r,true);st.matches.push([l.p,r.p]);
+        sfx('good');matchedPair(l,r,true);st.matches.push([l.p,r.p]);
         note.textContent=t('paired');note.className='ok-text';
         if(matched===ids.length){
           g.locked=true;g.after(calm()?300:950,()=>{
@@ -337,7 +344,7 @@ function pairs(g){
           });
         }
       }else{
-        st.bad++;mistakes.lastChild.textContent=t('mistakes',st.bad);
+        sfx('bad');st.bad++;mistakes.lastChild.textContent=t('mistakes',st.bad);
         note.textContent=t('tryPair');note.className='miss-text';
         for(const item of [l,r]){
           item.classList.add('no');g.after(460,()=>item.classList.remove('no'));

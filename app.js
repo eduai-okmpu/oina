@@ -128,16 +128,27 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape') document.querySelector('#top .burger[aria-expanded="true"]')?.click();
 });
-const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage, live: (...a) => withLive(() => livePage(...a)), host: (...a) => withLive(() => hostPage(...a)) };
-const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin', 'avatars'];
+const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage, live: (...a) => withLive(() => livePage(...a)), host: (...a) => withLive(() => hostPage(...a)), history: (...a) => withHistory(() => historyPage(...a)) };
+const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin', 'avatars', 'history'];
 /** Эфир коды тек керек кезде жүктеледі, сондықтан басқа беттерге салмақ қоспайды */
-let liveReady = null;
+const ready = {};
 const loadTag = (tag, props) => new Promise((ok, no) => { const e = h(tag, { ...props, onload: ok, onerror: () => { e.remove(); no(fail('net')); } }); document.head.append(e); });
+const VER = '?' + (document.querySelector('script[src^="app.js"]').src.split('?')[1] || '');
+/** Файлды бір-ақ рет жүктейді. Қате болса, келесі жолы қайта байқап көреді */
+const need = name => ready[name] ||= (name.endsWith('.css') ? loadTag('link', { rel: 'stylesheet', href: name + VER }) : loadTag('script', { src: name + VER })).catch(e => { delete ready[name]; throw e; });
 async function withLive(run) {
-  const v = document.querySelector('script[src^="app.js"]').src.split('?')[1] || '';
-  liveReady ||= loadTag('link', { rel: 'stylesheet', href: 'live.css?' + v }).then(() => loadTag('script', { src: 'live-net.js?' + v })).then(() => loadTag('script', { src: 'live.js?' + v }));
-  try { await liveReady; } catch (e) { liveReady = null; throw e; }
+  await Promise.all([need('live.css'), need('sound.js'), need('live-net.js')]);
+  await need('live.js');
   return run();
+}
+async function withHistory(run) { await Promise.all([need('live.css'), need('history.js'), need('sound.js').catch(() => {})]); return run(); }
+/** Дыбыс файлы жүктелмесе де, ойын жүре береді */
+const sfx = name => window.Sound?.play(name);
+function soundButton(key) {
+  const S = window.Sound; S?.use(key);
+  const b = control('sound', t('sound'), () => { S?.toggle(key); draw(); });
+  const draw = () => { const on = S ? S.isOn(key) : false; b.replaceChildren(icon(on ? 'sound' : 'mute', 21)); b.setAttribute('aria-pressed', String(on)); };
+  draw(); return b;
 }
 function joinBand() {
   const i = h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 9, placeholder: '000 000', 'aria-label': t('liveCode') });
@@ -339,7 +350,7 @@ async function home(show,page='home') {
   const state=favorites?{q:'',subject:'',grade:''}:filters;
   find.value=state.q;gr.value=state.grade;subj.value=state.subject;
   const count=h('span',{cls:'counter','aria-live':'polite'}), out=h('div'), note=h('p',{cls:'hint loading',role:'status'},t('loadingMore'));
-  const own=[1,4,2,6,3,5].map(i=>sample('S-'+i).card);
+  const own=[1,4,2,6,3,5,7].map(i=>sample('S-'+i).card);
   let tests=own;
   const draw=()=>{
     Object.assign(state,{q:find.value,subject:subj.value,grade:gr.value});
@@ -452,9 +463,10 @@ async function my(show) {
 }
 
 /* ---------- сохранения ---------- */
+const pastTabs = on => h('div', { cls: 'switch words past', role: 'navigation', 'aria-label': t('saves') }, [['saves', 'saves'], ['history', 'history']].map(([to, k]) => h('a', { href: '#/' + to, 'aria-current': on === to ? 'page' : null }, t(k))));
 async function savesPage(show) {
   const saves = await getSaves();
-  const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves'))),
+  const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves')), pastTabs('saves')),
     saves.length ? saves.map(x => h('div', { cls: 'sv' }, h('div', { cls: 'plank' }, cover(x.card.subject, x.card.id)),
       h('div', {}, h('h3', {}, rich(x.card.title)), h('p', {}, t(x.mode) + ' ', x.state && h('span', { cls: 'tag on' }, t('unfinished'))),
         x.invalid && h('p',{cls:'err'},t('invalidSave')), x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
@@ -466,7 +478,7 @@ async function savesPage(show) {
 
 /* ---------- страница игры ---------- */
 const pairsOf = x => {
-  const p = x.pairs.length >= 2 ? x.pairs : x.questions.map(q => ({ left: q.text, right: q.options[q.correct] }));
+  const p = x.pairs.length >= 2 ? x.pairs : x.questions.filter(q => !isTf(q)).map(q => ({ left: q.text, right: q.options[q.correct] }));
   const seen = new Set();
   return p.filter(a => !seen.has(a.left) && seen.add(a.left));
 };
@@ -495,6 +507,13 @@ async function testPage(show, id) {
 }
 
 /* ---------- создание ---------- */
+/** Дұрыс па, бұрыс па: жауаптар орны ауыспайды, мәтіні тест тіліне сай */
+const TF = { kk: ['Дұрыс', 'Бұрыс'], en: ['True', 'False'], ru: ['Верно', 'Неверно'] };
+const TF_YES = /^(дұрыс|рас|иә|шын|true|верно|правда|да)$/i, TF_NO = /^(бұрыс|жалған|жоқ|өтірік|false|неверно|ложь|нет)$/i;
+const isTf = q => q.kind === 'tf';
+const optionOrder = q => { const all = q.options.map((_, i) => i); return isTf(q) ? all : shuffle(all); };
+const optionMark = (q, k) => isTf(q) ? icon(k ? 'close' : 'tick', 22) : LETTERS[k];
+const blankTf = lang => ({ kind: 'tf', text: '', options: [...TF[lang] || TF.kk], correct: 0, explanation: '' });
 const blankQ = () => ({ text: '', options: ['', '', '', ''], correct: 0, explanation: '' });
 const blank = () => ({ title: '', description: '', subject: 'physics', grade: '', lang: 'kk', questions: [blankQ()], pairs: [] });
 /** ЖИ бір сұраныста 10 сұраққа дейін жазады, көбірек керек болса бірнеше рет сұраймыз */
@@ -527,24 +546,26 @@ function newPage(show) {
   const sj = subjectSelect('physics'), gr = gradeSelect('', 'anyGr');
   const ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
   const cn = h('select', {}, [5, 10, 15, 20, 30].map(x => h('option', { value: String(x), selected: x === 10 }, String(x))));
-  const ask = () => ({ topic: ti.value.trim(), subject: sj.value, grade: gr.value, lang: ln.value, count: Number(cn.value) });
+  const kd = h('select', {}, ['mc', 'tf', 'mix'].map(k => h('option', { value: k }, t('kind_' + k))));
+  const ask = () => ({ kind: kd.value, topic: ti.value.trim(), subject: sj.value, grade: gr.value, lang: ln.value, count: Number(cn.value) });
   const need = () => { if (ti.value.trim().length < 3) { toast(t('e_no_topic')); ti.focus(); return false; } return true; };
   const answer = h('textarea', {}), row = h('div', { cls: 'pits', hidden: true });
   const progress = (n, all) => { row.hidden = false; if (row.children.length !== all) row.replaceChildren(...Array.from({ length: all }, () => h('i', { cls: 'pit' }))); [...row.children].forEach((e, i) => { e.className = 'pit' + (i < n ? ' full' : i < n + 10 ? ' hop' : ''); e.style.cssText = `--c:${BALLS[i % 4]};--k:${DARK[i % 4]};--i:${i % 10}`; }); };
   const gen = btn(t('generate'), () => need() && busy(gen, async () => { const at = view, z = await generate(ask(), n => { gen.textContent = t('genStep', n, cn.value); progress(n, Number(cn.value)); }); if (at === view) openDraft(z); else { draft = { id: '', test: Object.assign(blank(), z), public: false, dirty: true }; toast(t('genReady')); } }, t('genStep', 0, cn.value)).then(() => { row.hidden = true; }));
   show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('newT'))), h('div', { cls: 'ways' },
     h('section', { cls: 'way ai' }, modeArt('spark'), h('h2', {}, t('byAi')), h('p', {}, t(user.ai ? 'byAiP' : 'aiOff')), tp,
-      h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln), h('label', {}, t('count'), cn)),
+      h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln), h('label', {}, t('count'), cn), h('label', {}, t('kind'), kd)),
       user.ai ? [row, gen] : [btn(t('copyPrompt'), () => need() && copy(prompt_(ask())), 'line'), h('label', {}, t('pasteAns'), answer),
         btn(t('openAns'), () => { try { openDraft(fromJson(answer.value)); } catch (e) { toast(t('e_bad_test')); } })]),
     h('section', { cls: 'way file' }, modeArt('file'), h('h2', {}, t('fromFile')), h('p', {}, t('fromFileP')), file, h('button', { type: 'button', cls: 'linkish', style: 'text-align:left', onclick: () =>
-      saveFile('oina-ulgi.csv', '\ufeff' + ('Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған'), 'text/csv') }, t('template')),
+      saveFile('oina-ulgi.csv', '\ufeff' + ('Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған\r\nДыбыс вакуумда тарайды;Бұрыс;;;;;Дыбысқа орта керек'), 'text/csv') }, t('template')),
       btn(t('choose'), () => file.click())),
     h('section', { cls: 'way hand' }, modeArt('pen'), h('h2', {}, t('byHand')), h('p', {}, t('byHandP')), btn(t('openForm'), () => { if (!draft || draft.id || !draft.dirty) draft = { id: '', test: blank(), public: false }; go('edit'); })))));
 }
 function prompt_(a) {
   return `Мектеп тестін құрастыр. Тақырып: ${a.topic}. Пән: ${t('s_' + a.subject)}. Сынып: ${a.grade || 'кез келген'}. Тест тілі: ${{ kk: 'қазақ тілі', en: 'ағылшын тілі' }[a.lang]}. Сұрақ саны: ${a.count}. Жұп саны: ${Math.min(12, a.count)}.
-Әр сұрақта дәл бір дұрыс жауап және шындыққа ұқсас үш қате жауап болсын. correct өрісі: дұрыс жауаптың нөмірі, санау 0-ден басталады, оны әр сұрақта өзгертіп отыр. Формулаларды $ белгілерінің арасына LaTeX түрінде жаз, бөлшекті \\frac арқылы жаз, JSON ішінде кері қиғаш сызықты екі рет жаз. Жұптар: термин және қысқа анықтама немесе формула, қайталанбасын.
+${a.kind === 'tf' ? 'Барлық сұрақ «дұрыс па, бұрыс па» түрінде болсын.' : a.kind === 'mix' ? 'Таңдау сұрақтары мен «дұрыс па, бұрыс па» сұрақтарын араластыр.' : ''} ${a.kind === 'mc' ? '' : `«Дұрыс па, бұрыс па» сұрағы: text бір анық тұжырым, "kind":"tf", options дәл ["${TF[a.lang][0]}","${TF[a.lang][1]}"], correct 0 (дұрыс) не 1 (бұрыс), жартысына жуығы бұрыс болсын.`}
+Таңдау сұрағында дәл бір дұрыс жауап және шындыққа ұқсас үш қате жауап болсын. correct өрісі: дұрыс жауаптың нөмірі, санау 0-ден басталады, оны әр сұрақта өзгертіп отыр. Формулаларды $ белгілерінің арасына LaTeX түрінде жаз, бөлшекті \\frac арқылы жаз, JSON ішінде кері қиғаш сызықты екі рет жаз. Жұптар: термин және қысқа анықтама немесе формула, қайталанбасын.
 Тек JSON қайтар, түсіндірме жазба, дәл мына үлгімен:
 {"title":"","subject":"${a.subject}","grade":"${a.grade}","lang":"${a.lang}","questions":[{"text":"","options":["","","",""],"correct":0,"explanation":""}],"pairs":[{"left":"","right":""}]}`;
 }
@@ -554,7 +575,10 @@ function fromJson(text) {
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
   const x = JSON.parse(text.slice(a, b + 1)), str = v => v === undefined || v === null ? '' : String(v);
   const questions = (Array.isArray(x.questions) ? x.questions : []).filter(q => q && Array.isArray(q.options)).slice(0, 300)
-    .map(q => ({ text: str(q.text), options: q.options.slice(0, 6).map(str), correct: Number(q.correct) || 0, explanation: str(q.explanation) }));
+    .map(q => {
+      const o = q.options.slice(0, 6).map(str), yes = TF_YES.test(o[0]) && TF_NO.test(o[1]) && o.filter(Boolean).length === 2;
+      return { ...(q.kind === 'tf' || yes ? { kind: 'tf' } : {}), text: str(q.text), options: yes || q.kind === 'tf' ? o.slice(0, 2) : o, correct: Number(q.correct) || 0, explanation: str(q.explanation) };
+    });
   const pairs = (Array.isArray(x.pairs) ? x.pairs : []).filter(Boolean).slice(0, 200).map(p => ({ left: str(p.left), right: str(p.right) }));
   if (!questions.length && !pairs.length) throw fail('bad_test');
   return { title: str(x.title), description: str(x.description), subject: SUBJ.includes(x.subject) ? x.subject : 'other', grade: str(x.grade),
@@ -573,12 +597,15 @@ async function readTest(f) {
   }
   rows = rows.map(r => Array.from({ length: 7 }, (_, i) => String(r[i] ?? '').trim())).filter(r => r[0] && r[1]);
   if (rows.length && /^(вопрос|сұрақ|question)/i.test(rows[0][0]) && !/\?/.test(rows[0][0])) rows.shift();
-  const questions = rows.filter(r => r.slice(2, 6).some(Boolean)).slice(0, 300).map(r => {
+  // «Дұрыс» не «Бұрыс» деген жалғыз жауап: шын-жалған сұрағы
+  const tf = r => !r.slice(3, 6).some(Boolean) && (TF_YES.test(r[1]) || TF_NO.test(r[1])) && (!r[2] || TF_YES.test(r[2]) || TF_NO.test(r[2]));
+  const questions = rows.filter(r => tf(r) || r.slice(2, 6).some(Boolean)).slice(0, 300).map(r => {
+    if (tf(r)) return { kind: 'tf', text: r[0], options: [...TF.kk], correct: TF_YES.test(r[1]) ? 0 : 1, explanation: r[6] };
     const o = shuffle([...new Set(r.slice(1, 6).filter(Boolean))]);
     return { text: r[0], options: o, correct: o.indexOf(r[1]), explanation: r[6] };
   });
   // Строки без неверных ответов становятся парами
-  const pairs = rows.filter(r => !r.slice(2, 6).some(Boolean)).map(r => ({ left: r[0], right: r[1] }));
+  const pairs = rows.filter(r => !tf(r) && !r.slice(2, 6).some(Boolean)).map(r => ({ left: r[0], right: r[1] }));
   if (!questions.length && !pairs.length) throw fail('bad_test');
   return { title: f.name.replace(/\.[^.]+$/, ''), questions, pairs };
 }
@@ -653,6 +680,8 @@ async function editPage(show, id) {
   const bind = (o, k, el) => { el.value = o[k] ?? ''; el.addEventListener('input', () => { o[k] = el.value; touch(); }); return el; };
   const ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
   const qs = h('div'), ps = h('div'), count = h('span', { cls: 'hint' });
+  // Тест тілі ауысса, «Дұрыс/Бұрыс» сөздері де ауысады
+  ln.addEventListener('change', () => x.questions.forEach((q, i) => { if (isTf(q)) { q.options = [...TF[x.lang]]; qs.children[i].querySelectorAll('.tf-word').forEach((e, k) => { e.textContent = q.options[k]; }); } }));
   const beads = h('div', { cls: 'pits beads' });
   const good = q => q.text.trim() && (q.options[q.correct] || '').trim() && new Set(q.options.map(o => o.trim()).filter(Boolean)).size >= 2;
   const tick = () => {
@@ -665,7 +694,7 @@ async function editPage(show, id) {
   };
 
   function qEl(q) {
-    while (q.options.length < 4) q.options.push('');
+    if (isTf(q)) q.options = [...TF[x.lang]]; else while (q.options.length < 4) q.options.push('');
     const group = 'q' + Math.random().toString(36).slice(2), prev = h('div', { cls: 'preview', hidden: true }), num = h('h3');
     const look = () => {
       const any = [q.text, ...q.options, q.explanation].some(z => /\$[^$]+\$/.test(z));
@@ -674,7 +703,8 @@ async function editPage(show, id) {
     };
     const area = (k, ph) => h('label', {}, ph, bind(q, k, h('textarea', { oninput: () => look(), maxlength: 1000 })));
     const el = h('section', { cls: 'panel q' }, h('div', { cls: 'qh' }, num, btn(t('del'), () => { x.questions.splice(x.questions.indexOf(q), 1); el.remove(); touch(); renum(); }, 'bad sm')),
-      area('text', t('qText')), h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt', style: `--c:${BALLS[i % 4]}` }, h('b', { 'aria-hidden': 'true' }, LETTERS[i]),
+      area('text', t('qText')), isTf(q) ? h('div', { cls: 'opts tf', role: 'group', 'aria-label': t('tfHint') }, q.options.map((o, i) => h('label', { cls: 'check' }, h('input', { type: 'radio', name: group, checked: q.correct === i, onchange: () => { q.correct = i; touch(); } }), icon(i ? 'close' : 'tick', 20), h('span', { cls: 'tf-word' }, o)))) :
+      h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt', style: `--c:${BALLS[i % 4]}` }, h('b', { 'aria-hidden': 'true' }, LETTERS[i]),
         h('input', { type: 'radio', name: group, checked: q.correct === i, 'aria-label': t('rightOne', i + 1), onchange: () => { q.correct = i; touch(); } }),
         bind(q.options, i, h('input', { 'aria-label': t('opt', i + 1), placeholder: t('opt', i + 1), maxlength: 300, oninput: () => look() }))))),
       area('explanation', t('expl')), prev);
@@ -717,7 +747,10 @@ async function editPage(show, id) {
       h('label', {}, t('subject'), bind(x, 'subject', subjectSelect())), h('label', {}, t('grade'), bind(x, 'grade', gradeSelect('', 'anyGr'))), h('label', {}, t('testLang'), bind(x, 'lang', ln)),
       h('label', { cls: 'wide' }, t('descr'), bind(x, 'description', h('input', { maxlength: 500 })))),
     h('h2', { cls: 'sect' }, t('questions'), count), h('p', { cls: 'hint' }, t('optHint')), qs,
-    h('div', { style: 'margin-top:16px' }, btn(t('addQ'), () => { if (x.questions.length >= 300) return toast(t('e_too_big')); const q = blankQ(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus(); }, 'line')), user.ai && h('div', { cls: 'aiadd' }, aiT, aiB),
+    h('div', { cls: 'row', style: 'margin-top:16px' }, [['addQ', blankQ], ['addTf', () => blankTf(x.lang)]].map(([label, make]) => btn([icon('plus', 18), t(label)], () => {
+      if (x.questions.length >= 300) return toast(t('e_too_big'));
+      const q = make(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus();
+    }, 'line'))), user.ai && h('div', { cls: 'aiadd' }, aiT, aiB),
     h('h2', { cls: 'sect' }, t('pairsT')), h('p', { cls: 'hint' }, t('pairsH')), ps,
     h('div', { style: 'margin-top:14px' }, btn(t('addP'), () => { const p = { left: '', right: '' }; x.pairs.push(p); const e = pEl(p); ps.append(e); touch(); e.querySelector('input').focus(); }, 'line'))),
   h('div', { cls: 'bar' }, h('div', { cls: 'wrap row', }, h('label', { cls: 'check' }, pub, t(d.hidden ? 'isHid' : 'makePub')), beads, saveB)));

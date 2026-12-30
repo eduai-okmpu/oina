@@ -7,7 +7,7 @@ const RELAYS = window.OINA_RELAYS || ['wss://broker.emqx.io:8084/mqtt', 'wss://b
 /** Қосалқы делдалдар: кәдімгі 443 порты, сондықтан мектеп желісі оларды әдетте жаппайды */
 const BACKUP = window.OINA_BACKUP || ['wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nos.lol'];
 const ICE = window.OINA_ICE || [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-const FRAME_MAX = 65536, SILENT = 13000;
+const FRAME_MAX = 65536, SILENT = 13000, FORGET = 15 * 60000;
 const utf = new TextEncoder(), unutf = new TextDecoder();
 const bytes = n => crypto.getRandomValues(new Uint8Array(n));
 const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -226,7 +226,7 @@ class Pipe {
     }).catch(() => {});
   }
   got(m) {
-    this.seen = this.now();
+    this.seen = this.now(); this.onseen?.();
     if (m.t === 'rtc') this.sig = this.sig.then(() => this.signal(m)).catch(() => this.hang());
     else this.onmsg(m);
   }
@@ -280,7 +280,7 @@ class Pipe {
 
 /* ---------- сервер жағы ---------- */
 class Hub {
-  /** rooms: [{ code, role }], on: { msg(pipe, m), gone(pipe), net() } */
+  /** rooms: [{ code, role }], on: { msg(pipe, m), away(pipe), back(pipe), gone(pipe, left), sync(pipe, m), net() } */
   constructor(rooms, on, clock, limit, key) {
     Object.assign(this, { rooms, on, clock, limit, key, pipes: new Map(), knocks: 60, knockAt: performance.now() });
   }
@@ -296,7 +296,12 @@ class Hub {
     });
     this.sweep = this.clock.every(3000, () => {
       const now = performance.now();
-      for (const p of this.pipes.values()) if (now - p.seen > SILENT || (!p.member && now - p.born > 60000)) this.drop(p);
+      // Үнсіз қалған ойыншы шығарылмайды: ол басқа қолданбаға ауысқан болуы мүмкін. Арнасы сақталып тұрады
+      for (const p of this.pipes.values()) {
+        const quiet = now - p.seen;
+        if (p.member ? quiet > FORGET : quiet > SILENT || now - p.born > 60000) this.drop(p);
+        else if (p.member && quiet > SILENT && !p.away) { p.away = true; this.on.away(p); }
+      }
     });
   }
   get up() { return this.relays?.some(r => r.up); }
@@ -319,20 +324,21 @@ class Hub {
     if (old) { if (old.relay === relay) reply({ k: this.pair.pub, r: old.salt }); return; }
     // Қайта қосылғандардың ескі арналары біраз тұрады, сондықтан орын екі есе көп. Толса, әлі кірмегендердің ең ескісі шығады
     if (this.pipes.size >= this.limit * 2 + 10) {
-      const idle = [...this.pipes.values()].find(x => !x.member);
+      const idle = [...this.pipes.values()].find(x => !x.member) || [...this.pipes.values()].find(x => x.away);
       if (!idle) return reply({ no: 'full' });
       this.drop(idle);
     }
     const p = new Pipe('h', relay, topic, [1]);
     Object.assign(p, { id: m.c, salt: b64(bytes(9)), room, role: room.role, born: now, onpath: () => this.on.net?.() });
-    p.onmsg = x => { if (x.t === '.') { p.send({ t: '.' }); if (p.member) this.on.sync(p, x); } else if (x.t === 'bye') this.drop(p); else this.on.msg(p, x); };
+    p.onseen = () => { if (p.away) { p.away = false; this.on.back(p); } };
+    p.onmsg = x => { if (x.t === '.') { p.send({ t: '.' }); if (p.member) this.on.sync(p, x); } else if (x.t === 'bye') this.drop(p, true); else this.on.msg(p, x); };
     this.pipes.set(m.c, p);
     try { p.key = await sharedKey(this.pair.own, m.k); } catch { this.pipes.delete(m.c); return; }
     reply({ k: this.pair.pub, r: p.salt });
   }
-  drop(p) { if (!this.pipes.delete(p.id)) return; p.end(); this.on.gone(p); }
+  drop(p, left) { if (!this.pipes.delete(p.id)) return; p.end(); this.on.gone(p, left); }
   /** Барлығына ортақ хабар бір-ақ рет мәтінге айналады */
-  cast(o, who) { const text = JSON.stringify(o); for (const p of this.pipes.values()) if (p.member && (!who || p.role === who)) p.send(o, text); }
+  cast(o, who) { const text = JSON.stringify(o); for (const p of this.pipes.values()) if (p.member && !p.away && (!who || p.role === who)) p.send(o, text); }
   async close(say) {
     if (this.shut) return;
     this.shut = true;
@@ -387,9 +393,13 @@ class Link {
       pipe.onmsg = m => { this.since = Date.now(); if (m.t !== '.') this.on.msg(m); };
       this.knocker = setInterval(knock, 1500);
       this.since = Math.max(this.since, this.ever ? 0 : Date.now());
+      this.beatAt = Date.now();
       this.beat = setInterval(() => {
         const quiet = Date.now() - (this.pipe ? this.pipe.seen : this.since);
         if (this.pipe) { 
+          // Телефон бетті қатырып қойған болса, алдымен ескі арнаны тексереміз
+          const slept = Date.now() - this.beatAt > 9000; this.beatAt = Date.now();
+          if (slept) return this.wake();
           if (quiet > SILENT) return this.redo();
           this.pipe.send({ t: '.', ...this.on.state?.() });
           // Тікелей арна бірінші реттен ашылмаса, тағы екі рет байқап көреміз
@@ -399,10 +409,19 @@ class Link {
       }, 4000);
     } catch (e) { console.error(e); if (live()) this.quit('net'); }
   }
-  clean() { clearInterval(this.knocker); clearTimeout(this.spare); clearInterval(this.beat); this.pipe?.end(); this.pipe = null; this.relays?.forEach(r => r.close()); }
-  redo() { this.since = this.pipe?.seen || this.since; this.clean(); this.on.down(); this.start(); }
-  /** Телефон ұйқыдан оянғанда бірден тексереміз */
-  wake() { if (this.pipe && Date.now() - this.pipe.seen > 6000) this.redo(); }
+  clean() { clearTimeout(this.asking); clearInterval(this.knocker); clearTimeout(this.spare); clearInterval(this.beat); this.pipe?.end(); this.pipe = null; this.relays?.forEach(r => r.close()); }
+  redo() { this.since = Date.now(); clearTimeout(this.asking); this.clean(); this.on.down(); this.start(); }
+  /** Ойыншы басқа қолданбадан оралды: ескі арна тірі болса, бірден жалғасады, әйтпесе бір секундтан кейін қайта қосыламыз */
+  wake() {
+    if (this.shut) return;
+    this.beatAt = this.since = Date.now();
+    const p = this.pipe, at = p?.seen;
+    if (!p) return this.redo();
+    const o = { t: '.', ...this.on.state?.() };
+    p.send(o); p.far(o);
+    clearTimeout(this.asking);
+    this.asking = setTimeout(() => { if (this.pipe === p && p.seen === at) this.redo(); }, 1100);
+  }
   send(o) { this.pipe?.send(o); }
   quit(code) { if (this.shut) return; this.close(); this.on.fail(code); }
   close(say) {

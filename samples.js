@@ -1,4 +1,4 @@
-// Дайын ойындар: серверсіз ашылады. Сұрақ: [мәтін, дұрыс жауап, қате, қате, қате, түсіндірме]
+// Дайын ойындар: серверсіз ашылады. Сұрақ: [мәтін, дұрыс жауап, қате, қате, қате, түсіндірме] не [тұжырым, true/false, түсіндірме]
 window.SAMPLES = [
 { id: 'S-1', subject: 'physics', grade: '7', title: 'Тығыздық және қысым', q: [
  ['Тығыздық формуласы қайсы?', '$\\rho=\\frac{m}{V}$', '$\\rho=\\frac{V}{m}$', '$\\rho=mV$', '$\\rho=m+V$', 'Тығыздық бірлік көлемдегі массаны көрсетеді.'],
@@ -59,9 +59,19 @@ window.SAMPLES = [
  ['He has lived here ___ Monday.', 'since', 'for', 'ago', 'during', 'Since: a starting point.'],
  ['Which sentence is correct?', 'I have seen this film.', 'I have saw this film.', 'I has seen this film.', 'I have see this film.', ''],
  ['Have you finished ___?', 'yet', 'ago', 'yesterday', 'last week', 'Yet is used in questions and negatives.'] ],
- p: [['go', 'gone'], ['see', 'seen'], ['write', 'written'], ['eat', 'eaten'], ['take', 'taken'], ['do', 'done']] }
+ p: [['go', 'gone'], ['see', 'seen'], ['write', 'written'], ['eat', 'eaten'], ['take', 'taken'], ['do', 'done']] },
+{ id: 'S-7', subject: 'physics', grade: '8', title: 'Рас па, өтірік пе: жылу мен дыбыс', q: [
+ ['Дыбыс вакуумда тарай алады.', false, 'Дыбыс тарауы үшін серпімді орта керек.'],
+ ['Су қатқанда көлемі ұлғаяды.', true, 'Сондықтан мұз суда қалқып жүреді.'],
+ ['Жылу мөлшерінің бірлігі қандай?', 'Джоуль', 'Ватт', 'Ньютон', 'Кельвин', ''],
+ ['Қалыпты қысымда таза су $100\\ ^\\circ\\text{C}$ температурада қайнайды.', true, ''],
+ ['Жылу өздігінен суық денеден ыстық денеге өтеді.', false, 'Жылу ыстық денеден суық денеге өтеді.'],
+ ['Денені қыздыруға керек жылу мөлшері қай формуламен есептеледі?', '$Q=cm\\Delta t$', '$Q=\\lambda m$', '$Q=qm$', '$Q=\\frac{m}{c}$', ''],
+ ['Дыбыс болатта ауадағыдан жылдам тарайды.', true, 'Болатта шамамен $5000\\ \\frac{\\text{м}}{\\text{с}}$, ауада $340\\ \\frac{\\text{м}}{\\text{с}}$.'],
+ ['Мұз еріп жатқанда оның температурасы көтеріледі.', false, 'Еру аяқталғанша температура тұрақты болады.'] ],
+ p: [['Конвекция', 'жылудың зат ағынымен тасымалдануы'], ['Булану', 'сұйықтың буға айналуы'], ['Балқу', 'қатты дененің сұйыққа айналуы'], ['Жиілік', 'бір секундтағы тербеліс саны'], ['Амплитуда', 'тепе-теңдіктен ең үлкен ауытқу'], ['Период', 'бір толық тербеліс уақыты']] }
 ].map(x => ({
   card: { id: x.id, owner: '', author: 'Ойна', title: x.title, subject: x.subject, grade: x.grade, lang: x.lang || 'kk', questions: x.q.length, public: 'yes', updated: '1' },
   test: { title: x.title, description: '', subject: x.subject, grade: x.grade, lang: x.lang || 'kk',
-    questions: x.q.map(([text, ...o]) => ({ text, options: o.slice(0, 4), correct: 0, explanation: o[4] })), pairs: x.p.map(([left, right]) => ({ left, right })) }
+    questions: x.q.map(([text, ...o]) => typeof o[0] === 'boolean' ? { kind: 'tf', text, options: ['Дұрыс', 'Бұрыс'], correct: o[0] ? 0 : 1, explanation: o[1] } : ({ text, options: o.slice(0, 4), correct: 0, explanation: o[4] })), pairs: x.p.map(([left, right]) => ({ left, right })) }
 }));

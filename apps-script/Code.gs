@@ -1,13 +1,16 @@
 /**
  * Ойна: сервер сайта с играми для уроков на Google Таблице.
- * Листы: users (люди), tests (тесты, JSON прямо в ячейках), saves (сохранения).
+ * Листы: users (люди), tests (тесты, JSON прямо в ячейках), saves (сохранения),
+ * history (ответы людей в сыгранных играх), snaps (вопросы этих игр на момент игры).
  * @OnlyCurrentDoc
  */
 const HEADS = {
   users: ['id', 'login', 'name', 'salt', 'hash', 'reset', 'ai', 'blocked', 'created', 'role', 'coins', 'avatar', 'owned', 'earned'],
   tests: ['id', 'owner', 'title', 'subject', 'grade', 'lang', 'questions', 'public', 'reports',
     'created', 'updated', 'json1', 'json2', 'json3', 'json4', 'json5', 'json6', 'json7', 'json8', 'json9', 'json10'],
-  saves: ['user', 'test', 'mode', 'best', 'last', 'games', 'state', 'updated']
+  saves: ['user', 'test', 'mode', 'best', 'last', 'games', 'state', 'updated'],
+  history: ['user', 'at', 'game', 'snap', 'title', 'mode', 'place', 'players', 'score', 'right', 'total', 'answers', 'fixed'],
+  snaps: ['id', 'json1', 'json2', 'json3', 'json4', 'json5', 'json6', 'json7', 'json8', 'json9', 'json10']
 };
 const META = 11;            // столбцы tests до json1
 const CHUNK = 45000;        // в ячейку помещается 50 000 знаков
@@ -128,6 +131,7 @@ const ACTIONS = {
   generate: needUser_(generate_),
   setAvatar: needUser_(setAvatar_), buyAvatar: needUser_(buyAvatar_),
   liveReward: needUser_(liveReward_),
+  history: needUser_(history_), historyGet: needUser_(historyGet_), historyFix: needUser_(historyFix_),
   adminUsers: needAdmin_(adminUsers_), adminSet: needAdmin_(adminSet_),
   adminCode: needAdmin_(adminCode_), adminAdd: needAdmin_(adminAdd_)
 };
@@ -324,22 +328,25 @@ function goodPass_(id, pass) {
 }
 function liveReward_(q, me) {
   if (!/^[\w-]{16}$/.test(String(q.game)) || !Number.isInteger(q.players) || q.players > 300 || !Array.isArray(q.list) || q.list.length > 200) fail_('bad_request');
-  if (q.players < LIVE_MIN) fail_('few_players');
+  if (q.players < 1) fail_('few_players');
   const cache = CacheService.getScriptCache(), key = 'live:' + me.id + ':' + q.game;
   return locked_(function () {
     const hit = cache.get(key);
     if (hit) return JSON.parse(hit);  // повтор того же запроса не платит дважды
     const test = SAMPLE.test(q.test) ? { questions: 8 } : metas_().find(function (t) { return t.id === q.test && (t.public === 'yes' || t.owner === me.id); });
-    if (!test || test.questions < 4) fail_('not_found');
+    if (!test) fail_('not_found');
+    const paying = q.players >= LIVE_MIN && test.questions >= 4;
     const runs = 'liveday:' + me.id + ':' + today_(), n = Number(cache.get(runs) || 0);
     if (n >= LIVE_DAY) fail_('live_limit');
-    const byId = {}, given = {}, taken = {}, paid = [];
+    const byId = {}, given = {}, taken = {}, paid = [], past = [];
     users_().forEach(function (u) { byId[u.id] = u; });
     q.list.forEach(function (x) {
       const u = Array.isArray(x) && byId[x[0]], place = x && x[2];
-      if (!u || u.id === me.id || u.blocked || given[u.id] || !Number.isInteger(place) || place < 1 || taken[place] || !goodPass_(u.id, x[1])) return;
+      if (!u || u.blocked || given[u.id] || !Number.isInteger(place) || place < 1 || taken[place] || !goodPass_(u.id, x[1])) return;
       taken[place] = true;
-      const coins = earn_(u, LIVE_PRIZE[place - 1] || LIVE_REST);
+      // Себе ведущий монет не начисляет, но история ответов у него тоже есть
+      const coins = paying && u.id !== me.id && !(x[3] === 0) ? earn_(u, LIVE_PRIZE[place - 1] || LIVE_REST) : 0;
+      if (ANSWERS.test(x[5])) past.push({ id: u.id, place: place, score: count_(x[3]), right: count_(x[4]), answers: x[5] });
       given[u.id] = [coins, u.coins];
       if (coins) paid.push(u);
     });
@@ -352,8 +359,11 @@ function liveReward_(q, me) {
       SpreadsheetApp.flush();
     }
     cache.put(runs, String(n + 1), 21600);
-    putCache_(key, { given: given }, 21600);
-    return { given: given };
+    putCache_(key, { given: given, saved: past.length > 0 }, 21600);
+    // Если тест успели изменить во время игры, номера вопросов уже не совпадут, и такую историю не пишем
+    const same = !test.id || !q.version || q.version === test.updated;
+    const saved = same && addHistory_(q.game, q.test, test.id ? test : null, 'live', q.players, count_(q.total), past, q.title);
+    return { given: given, saved: !!saved };
   });
 }
 function setAvatar_(q, me) {
@@ -378,6 +388,78 @@ function buyAvatar_(q, me) {
     u.avatar = q.id;
     putWallet_(u);
     return { user: self_(u) };
+  });
+}
+
+/* ================= История ответов ================= */
+
+/* Ответы: «номер вопроса:номер ответа» через запятую, -1 значит «не ответил». Вопросы лежат отдельно
+   в snaps, одна строка на версию теста, поэтому история не меняется, если тест потом исправили или удалили. */
+const ANSWERS = /^\d{1,3}:(-1|\d)(,\d{1,3}:(-1|\d)){0,299}$/;
+const HISTORY_MAX = 8000, HISTORY_SHOW = 60;
+function count_(n) { return Number.isInteger(n) && n >= 0 ? Math.min(n, 1000000) : 0; }
+function ensure_(name) {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  let s = book.getSheetByName(name);
+  if (!s) {
+    s = book.insertSheet(name);
+    s.getRange(1, 1, 1, HEADS[name].length).setNumberFormat('@').setValues([HEADS[name]]).setFontWeight('bold');
+    s.setFrozenRows(1);
+  }
+  return s;
+}
+function appendAll_(name, rows) {
+  const s = ensure_(name), at = s.getLastRow() + 1;
+  if (at + rows.length > s.getMaxRows()) s.insertRowsAfter(s.getMaxRows(), Math.max(200, rows.length));
+  s.getRange(at, 1, rows.length, rows[0].length).setNumberFormat('@').setValues(rows);
+}
+/** Копия вопросов на момент игры. У готовых игр сайта вопросы лежат на самом сайте, копия не нужна. */
+function snap_(id, test) {
+  if (!test) return SAMPLE.test(id) ? id : '';
+  const key = test.id + '@' + test.updated, s = ensure_('snaps'), n = s.getLastRow() - 1;
+  if (n > 0 && s.getRange(2, 1, n, 1).getDisplayValues().some(function (r) { return r[0] === key; })) return key;
+  const parts = sheet_('tests').getRange(test.row, META + 1, 1, PARTS).getValues()[0].map(String);
+  appendAll_('snaps', [[key].concat(parts)]);
+  return key;
+}
+/** Вызывать внутри locked_. people: [{ id, place, score, right, answers }] */
+function addHistory_(game, testId, test, mode, players, total, people, title) {
+  const snap = snap_(testId, test);
+  if (!snap || !people.length) return false;
+  const now = new Date().toISOString(), name = cell_(test ? test.title : text_(title, 120));
+  appendAll_('history', people.map(function (p) {
+    return [p.id, now, game, snap, name, mode, String(p.place), String(players), String(p.score), String(p.right), String(total), p.answers, ''];
+  }));
+  const s = sheet_('history');
+  if (s.getLastRow() > HISTORY_MAX) s.deleteRows(2, 1000); // самые старые записи
+  return true;
+}
+function historyRows_(u) {
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('history')) return [];
+  return rows_('history').map(function (r, i) {
+    return { row: i + 2, user: r[0], at: r[1], game: r[2], snap: r[3], title: r[4].trim(), mode: r[5], place: Number(r[6]) || 0, players: Number(r[7]) || 0,
+      score: Number(r[8]) || 0, right: Number(r[9]) || 0, total: Number(r[10]) || 0, answers: r[11], fixed: r[12] };
+  }).filter(function (x) { return x.user === u.id; });
+}
+function history_(q, u) {
+  return { games: historyRows_(u).slice(-HISTORY_SHOW).reverse().map(function (x) { delete x.row; delete x.user; return x; }) };
+}
+/** Вопросы показываем только тому, кто сам играл в эту игру. */
+function historyGet_(q, u) {
+  const x = historyRows_(u).filter(function (r) { return r.game === q.game; })[0] || fail_('no_history');
+  delete x.row; delete x.user;
+  if (SAMPLE.test(x.snap)) return { game: x };
+  const r = rows_('snaps').filter(function (s) { return s[0] === x.snap; })[0] || fail_('no_history');
+  return { game: x, test: JSON.parse(r.slice(1).map(function (s) { return s.slice(1); }).join('')) };
+}
+function historyFix_(q, u) {
+  if (!Array.isArray(q.fixed) || q.fixed.length > 300 || !q.fixed.every(function (n) { return Number.isInteger(n) && n >= 0 && n < 300; })) fail_('bad_request');
+  return locked_(function () {
+    const x = historyRows_(u).filter(function (r) { return r.game === q.game; })[0] || fail_('no_history');
+    const all = x.fixed ? x.fixed.split(',').map(Number) : [];
+    q.fixed.forEach(function (n) { if (all.indexOf(n) < 0) all.push(n); });
+    sheet_('history').getRange(x.row, 13).setNumberFormat('@').setValue(all.join(','));
+    return { fixed: all.join(',') };
   });
 }
 
@@ -533,7 +615,9 @@ function cleanTest_(x) {
       .filter(function (o, i, a) { return o && a.indexOf(o) === i; });
     const text = text_(q.text, 1000);
     if (text && right && options.length >= 2) {
-      t.questions.push({ text: text, options: options, correct: options.indexOf(right), explanation: text_(q.explanation, 1000) });
+      const item = { text: text, options: options, correct: options.indexOf(right), explanation: text_(q.explanation, 1000) };
+      if (q.kind === 'tf' && options.length === 2) item.kind = 'tf'; // верно или неверно
+      t.questions.push(item);
     }
   });
   (Array.isArray(x.pairs) ? x.pairs : []).slice(0, 200).forEach(function (p) {
@@ -622,7 +706,7 @@ function progress_(value, mode) {
     const streak = v.streak === undefined ? 0 : v.streak;
     const peak = v.peak === undefined ? streak : v.peak;
     if (!int(peak,v.i) || !int(streak,peak)) return null;
-    return Object.assign(data, { i:v.i, sec:v.sec, bad:v.bad, score:v.score, streak:streak, peak:peak });
+    return Object.assign(data, { i:v.i, sec:v.sec, bad:v.bad, score:v.score, streak:streak, peak:peak }, ANSWERS.test(v.log) ? { log:v.log } : {});
   }
   if (mode === 'race') {
     if (!Array.isArray(v.pos)) return null;
@@ -695,8 +779,13 @@ function putSave_(q, u) {
     else append_('saves', row);
     const record = done && games>1 && score>before;
     // У готовых игр сайта по 8 вопросов
-    return Object.assign({ best:best, record:record, games:games },
+    const out = Object.assign({ best:best, record:record, games:games },
       done ? reward_(u.id, q.mode, score, test ? test.questions || test.pairs : 8, record) : {});
+    if (done && q.mode === 'quiz' && ANSWERS.test(q.answers)) {
+      const n = q.answers.split(',').length, id = randomText_(16);
+      if (addHistory_(id, q.test, test, 'quiz', 1, n, [{ id: u.id, place: 1, score: score, right: Math.min(n, count_(q.right)), answers: q.answers }], q.title)) out.history = id;
+    }
+    return out;
   });
 }
 function deleteSave_(q, u) {
@@ -718,8 +807,12 @@ function generate_(q, u) {
   const grade = /^([1-9]|1[01])$/.test(String(q.grade)) ? String(q.grade) : '';
   const avoid = (Array.isArray(q.avoid) ? q.avoid : []).slice(-40).map(function (s) { return '- ' + text_(s, 150); });
   locked_(function () { spend_('ai', u.id, AI_USER_DAY, AI_ALL_DAY, 'ai_limit'); });
+  const kind = ['tf', 'mix'].indexOf(q.kind) >= 0 ? q.kind : 'mc';
+  const MC = 'A choice question has exactly one correct answer and exactly three plausible wrong answers of similar length. ';
+  const TF = 'A true/false question is one clear statement that is unambiguously true or false; "correct" is the JSON boolean true or false and "wrong" is an empty list. About half of the statements must be false, and "explanation" says why. ';
   const g = askGemma_(key,
-    'You write accurate school quiz questions for teachers. Every question has exactly one correct answer and exactly three plausible wrong answers of similar length. ' +
+    'You write accurate school quiz questions for teachers. ' +
+    (kind === 'tf' ? 'Every question is a true/false question. ' + TF : kind === 'mix' ? 'Alternate between choice questions and true/false questions. ' + MC + TF : 'Every question is a choice question. ' + MC) +
     'Solve each question yourself first and never include a doubtful one. Write formulas as LaTeX between single dollar signs and every fraction with \\frac. ' +
     'Pairs match a term with its short definition, unit or formula, without repeats. Answer with JSON only.',
     'Topic: ' + topic + '\nSubject: ' + (SUBJECTS.indexOf(q.subject) >= 0 ? q.subject : 'other') + '\nSchool grade: ' + (grade || 'any') +
@@ -730,6 +823,7 @@ function generate_(q, u) {
   const test = {
     title: g.title || topic, subject: q.subject, grade: grade, lang: q.lang, pairs: g.pairs,
     questions: list.slice(0, count).map(function (x) {
+      if (typeof x.correct === 'boolean') return { kind: 'tf', text: x.text, options: q.lang === 'en' ? ['True', 'False'] : ['Дұрыс', 'Бұрыс'], correct: x.correct ? 0 : 1, explanation: x.explanation };
       const wrong = (Array.isArray(x.wrong) ? x.wrong : []).filter(function (w) { return text_(w, 300) !== text_(x.correct, 300); });
       const options = [x.correct].concat(wrong.slice(0, 3));
       const at = Math.floor(Math.random() * options.length);

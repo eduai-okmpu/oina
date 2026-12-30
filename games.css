@@ -210,3 +210,5 @@
  .raceway{padding:12px 18px}.race-title{padding-bottom:6px}.track{height:31px}.plane{height:27px}
  .ask{min-height:168px}.ans{padding-block:10px}.pc{padding-block:9px}
 }
+
+.answers.tf .ans:nth-child(1){--field:#bff0d2}.answers.tf .ans:nth-child(2){--field:#ffc7b0}.ans b .icon{stroke-width:3;width:.95em;height:.95em}
