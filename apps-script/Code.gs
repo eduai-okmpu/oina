@@ -355,7 +355,7 @@ function pack_(u, people) {
 
 function hasAvatar_(id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(AVATARS, id); }
 /* Украшения профиля: фоны (b) и рамки (f). Номер в списке, цена в монетах, 0 доступен всем. Тот же список в look.js на сайте */
-const BACKS = [0, 0, 0, 0, 0, 0, 30, 30, 30, 40, 40, 50, 50, 60, 60, 80], FRAMES = [0, 0, 30, 30, 40, 40, 50, 60, 60, 80, 80, 100];
+const BACKS = [0, 0, 0, 0, 0, 0, 30, 30, 30, 40, 40, 50, 50, 60, 60, 80, 40, 40, 30, 50, 50, 80, 100], FRAMES = [0, 0, 30, 30, 40, 40, 50, 60, 60, 80, 80, 100, 60, 60, 60, 50, 50, 30];
 const LOOK = /^([ghmbf]\d{1,2}){0,6}$/;
 function priceOf_(id) { const m = /^([bf])(\d{1,2})$/.exec(id); const p = m && (m[1] === 'b' ? BACKS : FRAMES)[Number(m[2])]; return p === undefined || p === null ? -1 : p; }
 function hasThing_(id) { return hasAvatar_(id) || (typeof id === 'string' && priceOf_(id) >= 0); }

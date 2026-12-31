@@ -192,7 +192,7 @@ label>input,label>select,label>textarea{margin-top:7px}label .hint{display:block
 .modes{margin:20px 0 28px}
 .mode{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:26px}
 .mode h3{font-size:23px}.mode p{flex:1}.mode .btn{margin-top:7px}
-.tools{display:flex;flex-wrap:wrap;gap:10px 8px;padding:0 18px 18px;margin-top:auto}
+.tools{display:flex;flex-wrap:wrap;gap:10px 8px;padding:0 22px 20px;margin-top:auto}
 .tools .full{flex-basis:100%}.tools .btn{font-size:14px;padding:7px 11px;min-height:36px}
 .tag{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:565;color:var(--soft)}
 .tag:before{content:"";width:10px;height:10px;border-radius:50%;background:#afb7c9}
@@ -275,7 +275,7 @@ button.pit{cursor:pointer}
 }
 @media(max-width:480px){
  .filters select{padding-left:8px;font-size:12px}
- .bar .btn{padding:10px 14px}.bar .check{font-size:14px}.meta{grid-template-columns:1fr}.tools{padding:0 10px 12px}
+ .bar .btn{padding:10px 14px}.bar .check{font-size:14px}.meta{grid-template-columns:1fr}.tools{padding:0 16px 15px}
 }
 @media(max-width:370px){
  .wrap{width:calc(100% - 22px)}.logo{font-size:23px}.logo img{width:32px}.who .btn.sm{padding:7px 9px;font-size:13px}

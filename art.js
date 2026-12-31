@@ -51,6 +51,8 @@ function modeArt(key) {
   if (['quiz','pairs','race','cross','cards','calendar','form'].includes(key)) {
     return h('img',{cls:'cutout',alt:'',draggable:'false',src:'assets/'+key+'.webp'});
   }
+  const snip={file:'folder',pen:'hand',key:'lock',user:'passport'}[key];
+  if (snip) return artPic(snip,'cutout');
   const glyph=icon(key,30);
   glyph.classList.add('symbol');
   return glyph;

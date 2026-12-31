@@ -45,9 +45,9 @@ function rich(text) {
   return box;
 }
 let toastTimer;
-function toast(m, transient=false) {
+function toast(m, transient=false, art) {
   const e = document.getElementById('toast');
-  e.textContent = m; e.className = 'on'; e.classList.toggle('transient', transient);
+  e.replaceChildren(...(art ? [art, h('span', {}, m)] : [m])); e.className = 'on'; e.classList.toggle('transient', transient);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => e.className = '', 4000);
 }
 const errText = e => t(I18N['e_' + e.code] ? 'e_' + e.code : 'e_server');
@@ -210,7 +210,7 @@ async function route() {
   document.title = 'Ойна';
   try { await PAGES[p](show, ...rest); } catch (e) {
     if (!e.code) console.error(e);
-    if (e.code !== 'auth') await show(h('div', { cls: 'wrap page' }, h('div', { cls: 'empty' }, h('p', {}, errText(e)), btn(t('retry'), route))));
+    if (e.code !== 'auth') await show(h('div', { cls: 'wrap page' }, nothing('plug', errText(e), btn(t('retry'), route))));
   }
   clearTimeout(slow);
   if (id === view && !$app.contains(document.activeElement)) $app.focus({ preventScroll: true });
@@ -401,7 +401,7 @@ async function home(show,page='home') {
     count.textContent='('+list.length+')';
     const noFav=favorites&&!tests.some(c=>stars.has(c.id));
     out.replaceChildren(list.length?h('div',{cls:'grid'},list.map(c=>cardEl(c,null,favorites?draw:null))):
-      h('div',{cls:'empty'},icon(noFav?'bookmark':'search',36),h('p',{},t(noFav?'emptyStars':'notFoundList')),
+      nothing(noFav?'book':'lens',t(noFav?'emptyStars':'notFoundList'),
         noFav?link(t('toCatalog'),'catalog'):btn(t('reset'),()=>{find.value=gr.value=subj.value='';draw();})));
   };
   const use=()=>{tests=[...(db.list||[]),...own];note.replaceChildren();draw();};
@@ -503,7 +503,7 @@ async function my(show) {
       link(t('edit'), 'edit/' + c.id, 'sm'), pubBtn(c, draw), delBtn(async () => {
         await api('deleteTest', { id: c.id }); dropTest(c.id); toast(t('deleted')); draw();
       })))))
-      : h('div', { cls: 'empty' }, h('p', {}, t('noMine')), link([icon('plus'),t('create')], 'new')))); };
+      : nothing('box', t('noMine'), link([icon('plus'),t('create')], 'new')))); };
   show.refresh = draw;
   await draw();
 }
@@ -518,7 +518,7 @@ async function savesPage(show) {
         x.invalid && h('p',{cls:'err'},t('invalidSave')), x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
       h('div', { cls: 'row' }, x.state ? link(t('cont'), `play/${x.card.id}/${x.mode}/go`, 'sm') : link(t('again'), 'test/' + x.card.id, 'line sm'),
         delBtn(async () => { await api('deleteSave', { test: x.card.id, mode: x.mode }); dropSaved(x.card.id, x.mode); toast(t('deleted')); draw(); }))))
-      : h('div', { cls: 'empty' }, h('p', {}, t('noSaves')), link(t('toCatalog'), 'catalog')))); };
+      : nothing('bag', t('noSaves'), link(t('toCatalog'), 'catalog')))); };
   show.refresh = draw;
   await draw();
 }
@@ -660,7 +660,7 @@ async function readXlsx(buf) {
 
 /* ---------- аватарлар мен тиындар ---------- */
 const avaAt = id => AVATARS.findIndex(a => a[0] === id);
-const avaImg = id => h('img', { alt: '', draggable: 'false', loading: 'lazy', src: 'assets/avatars/' + id + '.webp' });
+const avaImg = id => pic('avatars/' + id);
 const coin = () => h('img', { cls: 'coin', alt: '', src: 'assets/coin.webp', draggable: 'false' });
 async function avatarsPage(show) {
   await have('mine');
@@ -701,7 +701,8 @@ async function avatarsPage(show) {
   function draw() {
     const now = avaAt(user.avatar);
     top.replaceChildren(face(user, 'huge'), h('div', { cls: 'closet-say' }, h('h1', {}, t('avatars')), h('p', {}, t('coinHow')), h('div', { cls: 'row' }, btn([icon('smile', 19), t('lkOpen')], dress), link([icon('medal', 18), t('progress')], 'progress', 'line')),
-      h('div', { cls: 'row' }, h('span', { cls: 'balance' }, coin(), h('strong', {}, String(user.coins)), t('coinWord')), now >= 0 && btn(t('avaOff'), e => wear('', e.currentTarget), 'line sm'))));
+      h('div', { cls: 'row' }, h('span', { cls: 'balance' }, coin(), h('strong', {}, String(user.coins)), t('coinWord')), now >= 0 && btn(t('avaOff'), e => wear('', e.currentTarget), 'line sm'))),
+      h('div', { cls: 'closet-crowd', 'aria-hidden': 'true' }, [['cat', 'h6g1m0'], ['snow-leopard', 'h3'], ['owl', 'h2g0m1']].map(([a, l]) => dressed(a, readLook(l)))));
     for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === pick));
     const got = AVATARS.map((a, i) => [a, i]).filter(([a]) => kinds[pick](a));
     count.textContent = '(' + got.length + ')';
@@ -711,7 +712,7 @@ async function avatarsPage(show) {
         h('span', { cls: 'ava-art print' }, avaImg(a[0])), h('strong', {}, a[1]),
         h('span', { cls: 'price' }, on ? [icon('tick', 16), t('avaOn')] : mine ? t('avaPick') : [coin(), String(a[2])]));
       return b;
-    }) : [h('div', { cls: 'empty' }, h('p', {}, t('noNear')), link(t('earn'), 'catalog'))]));
+    }) : [nothing('coins', t('noNear'), link(t('earn'), 'catalog'))]));
   }
   draw();
   document.title = t('avatars') + ' | Ойна';
@@ -799,7 +800,7 @@ async function adminPage(show) {
       sum('mode-sky', 'joystick', data.total.games, t('sumGames'), t('sumActive', all.filter(u => u.seen > week).length)));
     for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === pick));
     count.textContent = '(' + got.length + ')';
-    list.replaceChildren(...(got.length ? got.map(person) : [h('div', { cls: 'empty' }, icon('search', 36), h('p', {}, t('noUsers')))]));
+    list.replaceChildren(...(got.length ? got.map(person) : [nothing('lens', t('noUsers'))]));
   }
   find.oninput = draw;
   draw();

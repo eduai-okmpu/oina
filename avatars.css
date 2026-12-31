@@ -37,7 +37,7 @@
  .avas{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}.ava{border-radius:15px;padding:5px 5px 9px}.ava strong{font-size:14px;padding:6px 5px 0}.price{font-size:13px;padding:0 5px}
  .who .purse{padding:7px 9px}
 }
-@media(max-width:480px){.who .me.pic span{display:none}.who .me.pic{padding:3px;border-radius:50%}}
+@media(max-width:480px){.who .me.pic>span{display:none}.who .me.pic{padding:3px;border-radius:50%}}
 /* Эфирге шақыру жолағы */
 .join{display:flex;align-items:center;gap:20px;background:#dfd6ff;border-radius:20px;padding:20px 26px;margin-top:20px}
 .join>.icon{color:var(--blue);stroke-width:2}.join h2{font-size:22px}.join p{color:#423953;font-size:15px}

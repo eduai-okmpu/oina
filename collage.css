@@ -1,0 +1,26 @@
+/* Коллаж қиындылары: бос беттер, жетістіктер, таңдау карточкалары */
+body .empty .snip{width:min(210px,52vw);height:150px;transform:rotate(-4deg);margin-bottom:2px}
+body .empty p{max-width:34em;line-height:1.5}
+body .closet{position:relative}body .closet-say{flex:0 0 clamp(330px,37%,432px)}body .closet-say p{max-width:none}
+body .closet-crowd{align-self:end;flex:1;min-width:0;display:flex;justify-content:flex-end;height:212px;margin:-10px 0 -34px}
+body .closet-crowd img{height:100%;width:auto;max-width:none;object-fit:contain;object-position:bottom;margin-left:-52px;align-self:end}body .closet-crowd img:nth-child(1){height:112%}body .closet-crowd img:nth-child(2){height:88%}body .closet-crowd img:nth-child(3){height:94%}
+body .seal{border-radius:16px;width:100%;height:112px;overflow:hidden;background-color:#efece6;background-image:linear-gradient(#ffffff8c 1px,transparent 1px),linear-gradient(90deg,#ffffff8c 1px,transparent 1px);background-size:20px 20px}
+body .seal img{width:84px;height:88px;object-fit:contain;transition:transform .35s var(--bounce)}
+body .badge-card{padding:8px 8px 16px;gap:12px}body .badge-card>div{padding:0 8px;display:grid;gap:6px}
+body .badge-card:not(.on) .seal img{filter:grayscale(1);opacity:.38}
+body .badge-card.on{background:#fff;border-color:var(--edge)}body .on .seal{background-color:var(--field);background-image:linear-gradient(#ffffff70 1px,transparent 1px),linear-gradient(90deg,#ffffff70 1px,transparent 1px)}body .badge-card.on:hover .seal img{transform:rotate(-6deg) scale(1.08)}
+body .badge-card.on p{color:var(--soft)}
+body .big-flame img{width:100%;height:190px;object-fit:contain}body .big-flame{width:150px}body .streak-card:not(.lit) .big-flame img{filter:grayscale(1) brightness(.55);opacity:.5}body .big-flame b{bottom:9%}
+body .day-hero{position:relative;overflow:hidden}body .day-hero>div:nth-of-type(2){flex:1}body .day-art{width:210px;height:210px;flex:none;transform:rotate(6deg);margin:-14px 0}
+body .lv-way{position:relative;padding-right:150px;min-height:126px;align-content:center}body .lv-way .snip{position:absolute;right:20px;top:50%;width:112px;height:100px;transform:translateY(-50%) rotate(4deg);transition:transform .35s var(--bounce)}body .lv-way:hover .snip,body .lv-way[aria-pressed=true] .snip{transform:translateY(-50%) rotate(-3deg) scale(1.06)}
+body .quick>.cutout.snip{width:120px;height:110px}
+/* Хабарлама жоғарыда: төмендегі батырмалар мен жауаптарды жаппайды */
+body #toast{bottom:auto;top:22px;transform:translate(-50%,-30px)}
+body .lv-ways+*{margin-top:16px}
+body .row.end{justify-content:flex-end}
+body #toast{display:flex;align-items:center;gap:12px}body #toast img{width:46px;height:46px;object-fit:contain;margin:-6px 0}body #toast img[src*="/art/"],body #toast img{flex:none}
+@media(max-width:1240px){body .closet-crowd img:nth-child(2){display:none}}
+@media(max-width:1020px){body .closet-crowd{display:none}body .closet-say{flex:1 1 0}body .day-art{display:none}}
+@media(max-width:560px){body .marks{grid-template-columns:1fr;gap:10px}body .badge-card{grid-template-columns:88px minmax(0,1fr);align-items:center;padding:8px}body .seal{height:88px}body .seal img{width:62px;height:66px}body .badge-card>div{padding:0 8px 0 0}body .big-flame{width:112px}body .big-flame img{height:140px}body .big-flame b{font-size:34px}body .lv-way{padding-right:116px}body .lv-way .snip{width:84px;right:14px}
+body .scale{gap:8px;justify-content:space-between}body .scale-row{order:-1;flex-basis:100%}}
+body #toast.on{transform:translate(-50%,0)}body.playing #toast{bottom:auto}

@@ -35,7 +35,7 @@ async function historyPage(show, id, act) {
           h('p', { cls: 'hint' }, [t('hsRight', g.right, g.total), t('points', g.score), g.mode === 'live' && t('hsPlace', g.players, g.place)].filter(Boolean).join(' · '))),
         h('div', { cls: 'past-act' }, h('span', { cls: left ? 'err' : 'ok-text' }, left ? t('hsLeft', left) : t(wrong ? 'hsDone' : 'hsClean')),
           h('div', { cls: 'row' }, left > 0 && link(t('hsFix'), `history/${g.game}/fix`, 'sm'), link(t('hsOpen'), 'history/' + g.game, 'line sm'))));
-    }) : h('div', { cls: 'empty' }, icon('history', 36), h('p', {}, t('hsEmpty')), link(t('toCatalog'), 'catalog')))); };
+    }) : nothing('photos', t('hsEmpty'), link(t('toCatalog'), 'catalog')))); };
   show.refresh = draw;
   await draw();
 }
@@ -51,7 +51,7 @@ async function pastPage(show, id) {
     list.replaceChildren(...(got.length ? got.map(i => h('article', { cls: 'panel past-q' + (i.ok ? ' ok' : i.fixed ? ' fixed' : '') },
       h('h3', {}, h('span', { cls: 'past-n' }, String(items.indexOf(i) + 1)), gapText(i.x.text), i.fixed && h('span', { cls: 'mark' }, t('hsFixed'))),
       i.f === null ? line('hsYours', ownAnswer(i.x, i.a), 'said-line', 'poll') : [!i.ok && line('hsYours', ownAnswer(i.x, i.a), 'was', 'close'), line(i.ok ? 'hsYours' : 'hsTrue', trueAnswer(i.x), 'must', 'tick')], i.x.explanation && h('p', { cls: 'hint' }, rich(i.x.explanation)), !i.ok && i.x.simple && h('details', { cls: 'simple' }, h('summary', {}, t('simpler')), h('p', {}, rich(i.x.simple))), !i.ok && whyBtn(i.x, i.a)))
-      : [h('div', { cls: 'empty' }, icon('tick', 36), h('p', {}, t('hsNoBad')))]));
+      : [nothing('cup', t('hsNoBad'))]));
   }
   draw();
   await show(h('div', { cls: 'wrap page' }, link([icon('back', 17), t('hsBack')], 'history', 'back'),

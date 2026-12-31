@@ -571,10 +571,10 @@ async function hostPage(show, id, back) {
   }, 'big');
   go.disabled = true;
   const err = h('p', { cls: 'err', role: 'alert' }), check = h('div', { cls: 'lv-check', role: 'status' }, h('p', {}, t('lvChecking')));
-  const way = (on, title, text, glyph) => { const b = h('button', { type: 'button', cls: 'lv-way', 'aria-pressed': String(both === on), onclick: () => { both = on; for (const e of b.parentNode.children) e.setAttribute('aria-pressed', String(e === b)); } }, icon(glyph, 30), h('strong', {}, t(title)), h('span', {}, t(text))); return b; };
+  const way = (on, title, text, glyph) => { const b = h('button', { type: 'button', cls: 'lv-way', 'aria-pressed': String(both === on), onclick: () => { both = on; for (const e of b.parentNode.children) e.setAttribute('aria-pressed', String(e === b)); } }, artPic(glyph), h('strong', {}, t(title)), h('span', {}, t(text))); return b; };
   if (!await show(h('div', { cls: 'wrap page lv-setup' }, link([icon('back', 17), rich(test.title)], 'test/' + id, 'back'), h('h1', {}, t('live')),
     saved && Date.now() - saved.at < 36e5 && h('div', { cls: 'panel lv-saved' }, h('p', {}, t('lvBack') + ': ', h('b', {}, saved.arena.title)), link(t('lvResume'), `host/${saved.id}/go`, 'sm')),
-    h('h2', {}, t('lvHow')), h('div', { cls: 'lv-ways' }, way(true, 'lvBoth', 'lvBothP', 'fullscreen'), way(false, 'lvOnly', 'lvOnlyP', 'list')),
+    h('h2', {}, t('lvHow')), h('div', { cls: 'lv-ways' }, way(true, 'lvBoth', 'lvBothP', 'projector'), way(false, 'lvOnly', 'lvOnlyP', 'remote')),
     h('div', { cls: 'panel' }, liveOptions(opt, (k, v) => { opt[k] = v; }, { total })),
     h('div', { cls: 'lv-launch' }, go, check), err, !user && h('p', { cls: 'hint' }, t('lvGuestHost'))))) return;
   probe = await probeDevice().catch(e => { console.error(e); return { ok: false }; });

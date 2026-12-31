@@ -16,7 +16,7 @@ async function formsPage(show) {
   const draw = () => { const list = db.forms || []; return show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('mine')), mineTabs('forms'), link([icon('plus'), t('fmNew')], 'formedit')),
     list.length ? h('div', { cls: 'form-list' }, list.map(f => { const shut = btn(t(f.open ? 'fmClose' : 'fmReopen'), () => busy(shut, async () => { const r = await api('openForm', { id: f.id, open: !f.open }); change(() => { f.open = r.open; }); draw(); }), 'line sm');
       return h('article', { cls: 'form-row' }, h('div', { cls: 'form-count' }, h('b', {}, String(f.count)), h('small', {}, t('fmReplies', '').trim())), h('div', {}, h('h3', {}, f.title), h('p', {}, h('span', { cls: 'tag ' + (f.open ? 'on' : 'off') }, t(f.open ? 'fmOpen' : 'fmShut')), ' ', t('dqN_', f.form.questions.length))), h('div', { cls: 'row' }, link(t('fmResults'), 'formview/' + f.id, 'sm'), btn([icon('copy', 17), t('fmLink')], () => copy(formUrl(f.id)), 'line sm'), link(t('fmEdit'), 'formedit/' + f.id, 'line sm'), shut, delBtn(async () => { await api('deleteForm', { id: f.id }); change(() => { db.forms = db.forms.filter(x => x.id !== f.id); }); toast(t('deleted')); draw(); }))); }))
-      : h('div', { cls: 'empty' }, icon('form', 40), h('p', {}, t('fmNone')), link([icon('plus'), t('fmNew')], 'formedit')))); };
+      : nothing('mic', t('fmNone'), link([icon('plus'), t('fmNew')], 'formedit')))); };
   show.refresh = draw; await draw();
 }
 
@@ -45,7 +45,7 @@ async function formEdit(show, id) {
     h('div', { cls: 'panel fm-meta' }, h('label', {}, t('fmTitle'), bind(f, 'title', h('input', { maxlength: 120 }))), h('label', {}, t('fmText'), bind(f, 'text', h('textarea', { rows: 2, maxlength: 1000 })))), list,
     h('div', { cls: 'adder' }, h('strong', {}, t('fmAdd')), h('div', { cls: 'picks-row' }, FORM_KIND.map(k => btn([icon('plus', 17), t('fm_' + k)], () => { if (f.questions.length >= 40) return; f.questions.push(blankFq(k)); touch(); draw(f.questions.length - 1); }, 'line sm')))),
     h('div', { cls: 'panel fm-set' }, h('h3', {}, t('fmSet')), check(f, 'once', 'fmOnce'), check(f, 'login', 'fmLogin'), check(f, 'names', 'fmNames'), check(f, 'results', 'fmShow'), h('label', {}, t('fmThanks'), bind(f, 'thanks', h('input', { maxlength: 300, placeholder: t('fmThanksPh') }))))),
-  h('div', { cls: 'bar' }, h('div', { cls: 'wrap row' }, save)));
+  h('div', { cls: 'bar' }, h('div', { cls: 'wrap row end' }, save)));
 }
 
 /* ---------- жауап беру ---------- */
@@ -55,9 +55,9 @@ async function formPage_(show, id) {
   document.title = f.title;
   const doneKey = 'oina_form_' + id, before = f.once && !!store.get(doneKey), err = h('p', { cls: 'err', role: 'alert' });
   const thanks = (r, old) => show(h('div', { cls: 'wrap page form-page' }, h('section', { cls: 'form-thanks print' }, icon('tick', 54), h('h1', {}, t(old ? 'fmMine' : 'fmDone')), f.thanks && !old && h('p', {}, f.thanks)), r?.tally && h('div', { cls: 'tallies' }, h('p', { cls: 'hint' }, t('fmSaid', r.count)), f.questions.map((q, i) => ['short', 'long'].includes(q.kind) ? null : h('section', { cls: 'panel' }, h('h3', {}, q.text), chart(q, r.tally[i]))))));
-  if (!F.open) return show(h('div', { cls: 'wrap page form-page' }, h('div', { cls: 'empty' }, icon('form', 40), h('h1', {}, f.title), h('p', {}, t('e_form_closed')))));
+  if (!F.open) return show(h('div', { cls: 'wrap page form-page' }, nothing('lock', h('h1', {}, f.title), h('p', {}, t('e_form_closed')))));
   if (before) return thanks(null, true);
-  if (f.login && !user) return show(h('div', { cls: 'wrap page form-page' }, h('div', { cls: 'empty' }, icon('user', 40), h('h1', {}, f.title), h('p', {}, t('e_form_login')), btn(t('enter'), () => { afterLogin = 'form/' + id; go('login'); }))));
+  if (f.login && !user) return show(h('div', { cls: 'wrap page form-page' }, nothing('passport', h('h1', {}, f.title), h('p', {}, t('e_form_login')), btn(t('enter'), () => { afterLogin = 'form/' + id; go('login'); }))));
   const field = (q, i) => {
     const name = 'f' + i, set = v => { a[i] = v; box.classList.remove('miss'); };
     let input;

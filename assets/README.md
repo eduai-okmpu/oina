@@ -17,3 +17,7 @@ Design a square 3-by-3 contact sheet of exactly NINE isolated editorial paper cu
 ## Жаңа ойындардың суреттері
 
 `cross.webp`, `cards.webp`, `calendar.webp` және `form.webp` Blender ішінде модельденіп, сол растрмен өңделді.
+
+## Безендіру мен коллаж суреттері
+
+`look/` пен `art/` қалталарындағы суреттер сайттың өз аватарлары негізінде Google Flow (Nano Banana) арқылы жасалып, қиылған және сары түсі біріздендірілген. Бөтен брендтер мен кейіпкерлер қолданылмаған.
