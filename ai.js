@@ -9,7 +9,7 @@ Object.assign(I18N, {
   gMore: 'Қосымша баптау', gOptions: 'Жауап саны', gExplain: 'Түсіндірме', gExplain_none: 'Жоқ', gExplain_short: 'Қысқа', gExplain_full: 'Толық шешуі',
   gPairs: '«Жұбын тап» ойынына жұптар қосу', gCheck: 'Жауаптарды екінші модель қайта шешіп шықсын', gCheckP: 'Сәл ұзағырақ, бірақ қате белгіленген жауапты байқауға көмектеседі',
   gWish: 'Қосымша тілек', gWishPh: 'Мысалы: сандар ауызша есептеуге оңай болсын', gKind: 'Сұрақ түрі', gKindHint: 'Бірнешеуін таңдауға болады', gSkip: '{0} сұрақты (сөзін жазу) өзіңіз қараңыз', gCount: 'Сұрақ саны',
-  gYou: 'Сіз', gServer: 'Сервер', gWriter: 'ЖИ жазады', gChecker: 'Қайта тексеру',
+  gStep_send: 'Сұраныс', gStep_write: 'Сұрақ жазу', gStep_check: 'Қайта тексеру', gStep_good: 'Дайын',
   gSend: 'Сұраныс серверге кетті', gSendP: 'Сервердің жауабын күтіп тұрмыз',
   gGot: 'Сервер қабылдады', gGotP: 'Бүгін тағы {0} сұраныс жіберуге болады',
   gAsk: '{0} сұрақ жазып жатыр', gAskP: '{0} сұрақ. Тақырып: {1}',
@@ -18,7 +18,7 @@ Object.assign(I18N, {
   gFound: '{0} сұрақ жазылды', gCheckS: '{0} сұрақтарды қайта шешіп жатыр', gCheckSP: 'Оған қай жауап белгіленгенін айтпаймыз',
   gChecked: 'Жауаптардың бәрі сәйкес келді', gDoubts: '{0} сұрақта жауап сәйкес келмеді', gDoubtsP: 'Оларды формада белгілеп қоямыз, өзіңіз шешесіз',
   gUnchecked: 'Қайта тексеру болмады', gUncheckedP: 'Сұрақтарды өзіңіз қарап шығыңыз', gNext: 'Келесі бөлік: {0} сұрақ', gDone: 'Тест дайын', gDoneP: 'Форманы ашып жатырмыз',
-  gLog: 'Не болып жатыр', gStop: 'Тоқтату', gStopWith: 'Осымен аяқтау ({0} сұрақ)', gFail: 'Тест құрылмады', gBack: 'Баптауға оралу', gElapsed: 'Өткен уақыт',
+  gLog: 'Барлық қадам', gStop: 'Тоқтату', gStopWith: 'Осымен аяқтау ({0} сұрақ)', gFail: 'Тест құрылмады', gBack: 'Баптауға оралу', gElapsed: 'Өткен уақыт',
   gReady: '{0} / {1} сұрақ', gSlips: 'Жазылған сұрақтар', gMoreT: 'ЖИ арқылы сұрақ қосу', gAdd: 'Қосу',
   doubt: 'ЖИ бұл сұрақты қайта шешкенде басқа жауап шықты. Дұрыс жауабын өзіңіз тексеріңіз.', doubtOk: 'Тексердім'
 });
@@ -26,7 +26,7 @@ const AI_NAMES = { 'gemma-4-26b-a4b-it': 'Gemma 4', 'gemma-4-31b-it': 'Gemma 4 3
 const AI_ASK = ['mc', 'tf', 'multi', 'type', 'order', 'sort'];
 /** Сұрақтар бөліп-бөліп сұралады. Түр көп болса, әр бөлікке кезекпен тиеді, сонда ешқайсысы қалып қоймайды */
 const turn = (kinds, done, count) => Array.from({ length: Math.min(kinds.length, count) }, (_, i) => kinds[(done + i) % kinds.length]);
-const aiName = m => AI_NAMES[m] || m || 'ЖИ';
+const aiName = m => (AI_NAMES[m] || m || 'ЖИ').replace(/-/g, '\u2011');
 const AI_SET = { subject: 'physics', grade: '', lang: 'kk', count: 10, kinds: ['mc'], level: 'medium', focus: [], options: 4, explain: 'short', pairs: true, check: true };
 const aiKept = () => { try { return { ...AI_SET, ...JSON.parse(store.get('oina_ai')) }; } catch { return { ...AI_SET }; } };
 const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
@@ -66,34 +66,26 @@ async function generate(a, on = {}, stop) {
 }
 
 /* ---------- сахна ---------- */
+/** Үстелінде сұрақ жазып отырған робот. Қимылы мен қадамдары серверден келген нақты күймен ауысады */
 function forge(a, back) {
-  const from = performance.now(), stop = new AbortController();
+  const from = performance.now(), stop = new AbortController(), robot = robotStage();
   const say = h('h2', {}), sub = h('p', {}), time = h('span', { cls: 'forge-time', title: t('gElapsed') }, '0:00');
-  const place = (cls, art, label) => h('div', { cls: 'forge-stop ' + cls }, h('span', { cls: 'forge-pic' }, art), h('small', {}, label));
-  const pic = src => h('img', { src: 'assets/' + src, alt: '', draggable: 'false' });
-  const spots = { you: place('you', face(user), t('gYou')), server: place('server', icon('server', 34), t('gServer')),
-    robot: place('robot', [h('i', { cls: 'glow' }), pic('robot.webp'), h('i', { cls: 'eye' }), h('i', { cls: 'eye two' }), h('i', { cls: 'tape' })], t('gWriter')),
-    owl: a.check ? place('owl', [h('i', { cls: 'glow' }), pic('avatars/owl.webp')], t('gChecker')) : null };
-  const letter = h('i', { cls: 'forge-letter' }, icon('plane', 30)), road = h('div', { cls: 'forge-road', 'aria-hidden': 'true' }, Object.values(spots), letter);
+  const STEPS = ['send', 'write', ...(a.check ? ['check'] : []), 'good'];
+  const steps_ = h('ol', { cls: 'forge-steps' }, STEPS.map((k, i) => h('li', { 'data-k': k, style: `--c:${BALLS[i]};--k:${DARK[i]}` }, h('i', { cls: 'pit' }), t('gStep_' + k))));
   const log = h('ol', { cls: 'forge-log' }), slips = h('ul', { cls: 'forge-slips' }), beads = h('div', { cls: 'pits', 'aria-hidden': 'true' }), ready = h('strong', {});
   const quit = btn(t('gStop'), () => { stop.abort(); quit.disabled = true; }, 'line');
-  const foot = h('div', { cls: 'forge-foot' }, h('div', { cls: 'forge-sum' }, ready, beads), quit);
+  const foot = h('div', { cls: 'forge-desk' }, h('div', { cls: 'forge-sum' }, ready, beads), quit);
   const el = h('section', { cls: 'forge print', 'aria-busy': 'true' },
-    h('div', { cls: 'forge-main' }, road, h('div', { cls: 'forge-say', role: 'status', 'aria-live': 'polite' }, say, sub), h('div', { cls: 'forge-wave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: `--i:${i}` })))),
-    h('aside', { cls: 'forge-side' }, h('h3', {}, t('gLog'), time), log), h('div', { cls: 'forge-out' }, slips), foot);
-  let at = 'you', done = 0, waiting = [], told = '', flight;
+    robot.el, h('div', { cls: 'forge-main' }, time, h('div', { cls: 'forge-say', role: 'status', 'aria-live': 'polite' }, say, sub), steps_,
+      h('details', { cls: 'forge-more', ontoggle: e => { if (e.target.open) log.scrollTop = log.scrollHeight; } }, h('summary', {}, t('gLog')), log)),
+    foot, h('div', { cls: 'forge-out' }, slips));
+  let done = 0, waiting = [], told = '', phase = '';
 
-  const tick = setInterval(() => { if (!el.isConnected && performance.now() - from > 3000) return clearInterval(tick); time.textContent = clock((performance.now() - from) / 1000); }, 250);
-  const point = key => { const e = spots[key].querySelector('.forge-pic'), r = e.getBoundingClientRect(), o = road.getBoundingClientRect(); return [r.x - o.x + r.width / 2, r.y - o.y + r.height / 2]; };
-  /** Хат бір бекеттен екіншісіне ұшады. loop: жауап келгенше жолда тұрады */
-  function travel(to, loop) {
-    for (const [k, e] of Object.entries(spots)) e?.classList.toggle('on', k === (loop ? at : to));
-    flight?.cancel();
-    if (!el.isConnected || calm() || !letter.animate) { at = to; return; }
-    const [x, y] = point(at), [u, v] = point(to), lift = Math.min(70, Math.abs(u - x) * .4), back = u < x;
-    const path = Array.from({ length: 13 }, (_, i) => { const k = i / 12; return { transform: `translate(${x + (u - x) * k}px,${y + (v - y) * k - Math.sin(k * Math.PI) * lift}px) translate(-50%,-50%) rotate(${(back ? 180 : 0) + (k - .5) * 50}deg) scale(${.75 + Math.sin(k * Math.PI) * .45})`, opacity: k === 0 || k === 1 ? 0 : 1 }; });
-    flight = letter.animate(path, { duration: loop ? 1500 : 750, iterations: loop ? Infinity : 1, easing: 'ease-in-out' });
-    if (!loop) at = to;
+  const tick = setInterval(() => { if (!el.isConnected && performance.now() - from > 3000) { robot.stop(); return clearInterval(tick); } time.textContent = clock((performance.now() - from) / 1000); }, 250);
+  /** Қай қадамда тұрмыз: алдыңғылары толады, осысы секіреді */
+  function step_(k) {
+    if (phase === k) return; phase = k; const at = STEPS.indexOf(k);
+    [...steps_.children].forEach((li, i) => { li.className = i < at || k === 'good' ? 'past' : i === at ? 'now' : ''; li.firstChild.className = 'pit' + (i < at || k === 'good' ? ' full' : i === at ? ' hop' : ''); if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
   }
   function tell(head, text, mood) {
     say.textContent = head; sub.textContent = text || ''; el.dataset.mood = mood;
@@ -101,32 +93,37 @@ function forge(a, back) {
     told = head; log.querySelector('.now')?.classList.remove('now');
     log.append(h('li', { cls: 'now ' + mood }, h('time', {}, clock((performance.now() - from) / 1000)), h('span', {}, head)));
     log.scrollTop = log.scrollHeight;
-    if (!calm() && say.animate) say.animate([{ transform: 'translateY(10px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,1.42,.45,1)' });
+    if (!calm() && say.animate) say.animate([{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'ease-out' });
   }
+  /** Шеңберлер орнында қалады, тек күйі өзгереді: басталып кеткен қимыл үзілмейді */
   function count(n) {
     ready.textContent = t('gReady', n, a.count);
-    beads.replaceChildren(...Array.from({ length: a.count }, (_, i) => h('i', { cls: 'pit' + (i < n ? ' full' : i < n + waiting.length ? ' hop' : ''), style: `--c:${BALLS[i % 4]};--k:${DARK[i % 4]};--i:${i % 10}` })));
+    while (beads.children.length < a.count) { const i = beads.children.length; beads.append(h('i', { cls: 'pit', style: `--c:${BALLS[i % 4]};--k:${DARK[i % 4]};--i:${i % 10}` })); }
+    [...beads.children].forEach((b, i) => { const c = 'pit' + (i < n ? ' full' : i < n + waiting.length ? ' hop' : ''); if (b.className !== c) b.className = c; });
     quit.textContent = n ? t('gStopWith', n) : t('gStop');
   }
-  /** Сұрақтың мәтіні роботтың аузынан шыққан қағаздай түседі */
+  /** Жазылған парақтар машинкадан ұшып шығып, үстелге жатады */
   function deal(texts) {
-    waiting = texts.map((x, i) => { const li = h('li', { cls: 'slip', style: `--i:${i};--turn:${[-1.1, .8, -.5, 1.2][(done + i) % 4]}deg` }, h('b', {}, String(done + i + 1)), rich(x), h('i', { cls: 'stamp' })); slips.append(li); return li; });
+    waiting = texts.map((x, i) => { const li = h('li', { cls: 'slip', style: `--i:${i};--turn:${[-1, .7, -.5, 1.1][(done + i) % 4]}deg` }, h('b', {}, String(done + i + 1)), rich(x), h('i', { cls: 'stamp' })); slips.append(li); return li; });
     count(done);
-    waiting[0]?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+    if (calm() || !el.isConnected || !slips.animate) return;
+    const s = robot.el.getBoundingClientRect(), x = s.left + s.width * .78, y = s.top + s.height * .5;
+    waiting.forEach((li, i) => { const r = li.getBoundingClientRect(), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2;
+      li.animate([{ transform: `translate(${dx}px,${dy}px) rotate(12deg) scale(.22)`, opacity: 0 }, { transform: `translate(${dx * .8}px,${dy - 70}px) rotate(-8deg) scale(.4)`, opacity: 1, offset: .28 }, { transform: getComputedStyle(li).transform, opacity: 1 }], { duration: 720, delay: i * 130, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'backwards' }); });
   }
   const stamp = bad => waiting.forEach((li, i) => { const no = bad?.includes(i); li.classList.add(bad ? no ? 'unsure' : 'sure' : 'plain'); li.querySelector('.stamp').replaceChildren(icon(no ? 'search' : 'tick', 18)); });
   const step = (e, n) => ({
-    got: () => { travel('server'); tell(t('gGot'), e.left === undefined ? '' : t('gGotP', e.left), 'got'); },
-    ask: () => { travel('robot'); tell(t('gAsk', aiName(e.model)), t('gAskP', n, a.topic), 'write'); },
-    busy: () => tell(t('gBusy', aiName(e.model)), t('gBusyP'), 'busy'), rest: () => tell(t('gRest'), t('gRestP'), 'busy'), broken: () => tell(t('gBroken', aiName(e.model)), t('gBrokenP'), 'busy'),
+    got: () => { robot.set('wait'); step_('send'); tell(t('gGot'), e.left === undefined ? '' : t('gGotP', e.left), 'got'); },
+    ask: () => { robot.set('type'); step_('write'); tell(t('gAsk', aiName(e.model)), t('gAskP', n, a.topic), 'write'); },
+    busy: () => { robot.set('wait'); tell(t('gBusy', aiName(e.model)), t('gBusyP'), 'busy'); }, rest: () => { robot.set('wait'); tell(t('gRest'), t('gRestP'), 'busy'); }, broken: () => { robot.set('wait'); tell(t('gBroken', aiName(e.model)), t('gBrokenP'), 'busy'); },
     read: () => tell(t('gRead'), t('gReadP'), 'read'),
-    found: () => { deal(e.texts); tell(t('gFound', e.texts.length), '', 'read'); },
-    check: () => { travel('owl'); tell(t('gCheckS', aiName(e.model)), t('gCheckSP'), 'check'); }, check_busy: () => tell(t('gBusy', aiName(e.model)), t('gBusyP'), 'busy'),
-    checked: () => { stamp(e.bad); tell(e.bad.length ? t('gDoubts', e.bad.length) : t('gChecked'), e.bad.length ? t('gDoubtsP') : e.skip ? t('gSkip', e.skip) : '', e.bad.length ? 'busy' : 'good'); },
-    unchecked: () => { stamp(null); tell(t('gUnchecked'), t('gUncheckedP'), 'busy'); }
+    found: () => { robot.set('wait'); deal(e.texts); tell(t('gFound', e.texts.length), '', 'read'); },
+    check: () => { robot.set('check'); step_('check'); tell(t('gCheckS', aiName(e.model)), t('gCheckSP'), 'check'); }, check_busy: () => tell(t('gBusy', aiName(e.model)), t('gBusyP'), 'busy'),
+    checked: () => { robot.set('wait'); stamp(e.bad); tell(e.bad.length ? t('gDoubts', e.bad.length) : t('gChecked'), e.bad.length ? t('gDoubtsP') : e.skip ? t('gSkip', e.skip) : '', e.bad.length ? 'busy' : 'good'); },
+    unchecked: () => { robot.set('wait'); stamp(null); tell(t('gUnchecked'), t('gUncheckedP'), 'busy'); }
   })[e.s]?.();
   const on = {
-    send(n, had) { waiting = []; at = 'you'; count(had); if (had) log.append(h('li', { cls: 'part' }, t('gNext', n))); told = ''; travel('server', true); tell(t('gSend'), t('gSendP'), 'send'); },
+    send(n, had) { waiting = []; count(had); if (had) log.append(h('li', { cls: 'part' }, t('gNext', n))); told = ''; robot.set('wait'); step_('send'); tell(t('gSend'), t('gSendP'), 'send'); },
     step,
     // Жауап журналдан бұрын келсе, көрсетілмей қалған қадамдарды осы жерден толықтырамыз
     batch(fresh, doubts, steps, total) {
@@ -136,21 +133,20 @@ function forge(a, back) {
       done = total; waiting = []; count(total);
     }
   };
-  // Сахна бетке қойылғаннан кейін басталады, әйтпесе хат ұшатын жолдың өлшемі белгісіз
   const run = Promise.resolve().then(() => generate(a, on, stop.signal)).then(async z => {
     if (!z) return null;
-    quit.disabled = true; travel('you'); tell(t('gDone'), t('gDoneP'), 'good'); el.removeAttribute('aria-busy');
-    if (el.isConnected && !calm()) { popPaper(say, true); await new Promise(r => setTimeout(r, 1500)); }
+    quit.hidden = true; robot.set('done'); step_('good'); tell(t('gDone'), t('gDoneP'), 'good'); el.removeAttribute('aria-busy');
+    if (el.isConnected && !calm()) { popPaper(say, true); await new Promise(r => setTimeout(r, 2600)); }
     return z;
   }).catch(e => {
     if (!e.code) console.error(e);
-    flight?.cancel(); el.removeAttribute('aria-busy');
+    robot.set('fail'); el.removeAttribute('aria-busy'); steps_.hidden = true;
     tell(t('gFail'), errText(e), 'fail');
-    foot.replaceChildren(btn([icon('back', 17), t('gBack')], back, 'line'));
+    foot.replaceChildren(btn([icon('back', 17), t('gBack')], () => { robot.stop(); back(); }, 'line'));
     return undefined;
   }).finally(() => clearInterval(tick));
   count(0);
-  return { el, run };
+  return { el, run: run.then(z => { if (z !== undefined) robot.stop(); return z; }) };
 }
 
 /* ---------- баптаулар ---------- */

@@ -24,71 +24,50 @@
 .q.unsure{border-color:#eabf57;box-shadow:0 0 0 3px #fff2cd}
 .doubt{display:flex;align-items:center;gap:12px;background:#fff2cd;border-radius:12px;padding:11px 14px;font-size:15px}.doubt span{flex:1}.doubt .icon{flex:none;color:#8a6200}
 
-/* Сахна */
-.forge{--stock:#ded7ff;background:var(--stock);border-radius:26px;display:grid;grid-template-columns:minmax(0,1fr) 300px;color:var(--ink);transition:background-color .6s}
-.forge::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#5b3fb31a 1px,transparent 1px) 0 0/31px 31px,linear-gradient(90deg,#5b3fb31a 1px,transparent 1px) 0 0/31px 31px}
-.forge[data-mood=busy]{--stock:#ffe9b0}.forge[data-mood=good]{--stock:#c6ecd8}.forge[data-mood=fail]{--stock:#ffd3c5}.forge[data-mood=check]{--stock:#d3e5fb}
-.forge-main{padding:clamp(20px,3vw,40px);display:grid;gap:20px;min-width:0;align-content:center}
-.forge-road{position:relative;display:flex;justify-content:space-between;align-items:flex-end;gap:8px;min-height:190px}
-.forge-road::before{content:"";position:absolute;left:8%;right:8%;bottom:74px;border-top:3px dashed #6b56a055;z-index:-1}
-.forge-stop{display:grid;justify-items:center;gap:10px;flex:1;min-width:0;opacity:.5;transition:opacity .35s,transform .5s var(--bounce);transform-origin:center bottom}
-.forge-stop small{font-size:14px;font-weight:600;text-align:center;line-height:1.2;min-height:34px}
-.forge-pic{position:relative;display:grid;place-items:center;width:78px;height:86px}
-.forge-stop>.forge-pic>.face{border:4px solid #fff;box-sizing:content-box;box-shadow:0 4px 0 #6b56a033}.server .forge-pic>.icon{box-sizing:content-box}
-.server .forge-pic>.icon{padding:17px;border-radius:20px;background:#fff;box-shadow:0 4px 0 #6b56a033}
-.robot .forge-pic,.owl .forge-pic{width:clamp(84px,12vw,140px);height:clamp(94px,13.4vw,156px)}
-.forge-pic img{width:100%;height:100%;object-fit:contain;object-position:center bottom}
-.forge-stop.on{opacity:1;transform:scale(1.07)}
-.glow{position:absolute;inset:-14%;border-radius:50%;background:radial-gradient(#fff9 0 30%,transparent 68%);opacity:0;transition:opacity .4s;z-index:-1}.on .glow{opacity:1}
-.forge-letter{position:absolute;left:0;top:0;opacity:0;color:var(--blue);z-index:3;pointer-events:none}.forge-letter .icon{fill:#fff;stroke-width:1.6;filter:drop-shadow(0 4px 3px #3a256033)}
-/* Робот жазып жатыр: басы тербеліп, көзі жанып, аузынан қағаз шығады */
-.eye{position:absolute;left:27%;top:36%;width:19%;aspect-ratio:1;border-radius:50%;background:#fff6a8;mix-blend-mode:screen;opacity:0}.eye.two{left:59%}
-.forge[data-mood=write] .robot .forge-pic img{animation:gNod 1.1s ease-in-out infinite;transform-origin:50% 90%}
-.forge[data-mood=write] .robot .eye{animation:gBlink 1.7s steps(1) infinite}
-.forge[data-mood=busy] .robot.on .forge-pic img{animation:gNo .5s 2}
-.tape{position:absolute;left:34%;top:70%;width:37%;height:0;background:repeating-linear-gradient(#fff 0 6px,#a99ccd 6px 8px);border:solid #211c2a;border-width:0 1px 1px;transform-origin:top}
-.forge[data-mood=write] .tape{animation:gTape 5s linear infinite}
-/* Үкі тексеріп жатыр: басын бұрып қарайды */
-.forge[data-mood=check] .owl .forge-pic img{animation:gLook 2.4s ease-in-out infinite;transform-origin:50% 80%}
-.forge[data-mood=got] .server .icon,.forge[data-mood=read] .server .icon{animation:gNod .5s 2}
-.forge-say{min-height:88px}.forge-say h2{font-size:clamp(24px,3vw,38px);letter-spacing:-.045em;line-height:1.1}.forge-say p{margin-top:9px;font-size:17px;color:#453d58;overflow-wrap:anywhere}
-.forge-wave{display:flex;gap:5px;align-items:center;height:30px}
-.forge[data-mood=fail] .forge-wave{visibility:hidden}
-.forge-wave i{flex:1;max-width:18px;height:5px;border-radius:4px;background:var(--blue);opacity:.28}
-.forge:is([data-mood=write],[data-mood=check]) .forge-wave i{animation:gWave 1.25s calc(var(--i)*52ms) ease-in-out infinite}
-.forge[data-mood=send] .forge-wave i{animation:gRun 1.5s calc(var(--i)*48ms) linear infinite}
-.forge-side{background:#fffdf8;border-radius:18px;margin:22px 22px 0 0;padding:22px 20px;box-shadow:0 4px 0 #6b56a022;display:flex;flex-direction:column;gap:14px;min-width:0;max-height:430px}
-.forge-side h3{display:flex;justify-content:space-between;align-items:baseline;font-size:17px}
-.forge-time{font:italic 600 28px/1 Lora,serif;color:var(--blue);font-variant-numeric:lining-nums tabular-nums}
-.forge-log{list-style:none;margin:0;padding:0;overflow:auto;display:grid;gap:9px;align-content:start;font-size:14px;line-height:1.35}
-.forge-log li{display:grid;grid-template-columns:34px 1fr;gap:9px;color:var(--soft);animation:gIn .35s var(--bounce)}
-.forge-log time{font-variant-numeric:tabular-nums}.forge-log .now{color:var(--ink);font-weight:640}.forge-log .part{display:block;border-top:1px solid var(--edge);padding-top:9px;font-weight:600}
+/* Сахна: жоғарыда үстел басындағы робот, төменде сол үстелдің алдыңғы беті, онда әр сұрақтың шеңбері */
+.forge{--stock:#ded7ff;--desk:#cabdf8;background:var(--stock);border-radius:26px;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1fr);color:var(--ink);transition:background-color .5s}
+.forge::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#5b3fb317 1px,transparent 1px) 0 0/31px 31px,linear-gradient(90deg,#5b3fb317 1px,transparent 1px) 0 0/31px 31px}
+.forge[data-mood=busy]{--stock:#ffe9b0;--desk:#f5d27c}.forge[data-mood=good]{--stock:#c6ecd8;--desk:#9fd9bd}.forge[data-mood=fail]{--stock:#ffd3c5;--desk:#f4ae98}.forge[data-mood=check]{--stock:#d3e5fb;--desk:#adcdf3}
+.robot-stage{position:relative;aspect-ratio:6/5;width:100%;max-width:610px;margin:14px 0 -7.5%;justify-self:center;align-self:end;z-index:1;pointer-events:none}
+.robot-stage canvas,.robot-stage img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.robot-stage canvas{visibility:hidden}.robot-stage.live canvas{visibility:visible}.robot-stage.live img{visibility:hidden}
+.robot-reel{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;left:50%;top:50%}.robot-reel video{position:absolute;width:1px;height:1px}
+.forge-main{position:relative;display:grid;align-content:center;gap:26px;min-width:0;padding:clamp(24px,3.4vw,48px) clamp(20px,3.4vw,48px) clamp(24px,3vw,40px) clamp(4px,1vw,14px)}
+.forge-time{font:italic 600 34px/1 Lora,serif;color:var(--blue);font-variant-numeric:lining-nums tabular-nums}
+.forge-say{min-height:clamp(150px,14vw,192px)}.forge-say h2{font-size:clamp(26px,3.1vw,42px);letter-spacing:-.045em;line-height:1.08;text-wrap:balance}.forge-say p{margin-top:12px;font-size:17px;line-height:1.45;color:#453d58;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+/* Қадамдар: өткені толған, қазіргісі секіріп тұр */
+.forge-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px 22px}
+.forge-steps li{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:560;color:#5d5570;transition:color .3s}.forge-steps .now{color:var(--ink);font-weight:680}.forge-steps .past{color:var(--ink)}
+.forge .pit:not(.full,.hop){background:#fffaf0a8;box-shadow:inset 0 0 0 1.5px #5b3fb326}
+.forge .pit.full,.forge .pit.hop{background:#fffaf0}
+.forge-steps .hop::before{animation:gBeat 1.1s ease-in-out infinite;opacity:1}
+.forge-more summary{cursor:pointer;width:fit-content;font-size:14px;font-weight:600;color:#4a3f63;text-decoration:underline;text-decoration-color:#5b3fb355;text-underline-offset:4px;list-style:none}.forge-more summary::-webkit-details-marker{display:none}
+.forge-log{list-style:none;margin:12px 0 0;padding:12px 16px;overflow:auto;max-height:168px;display:grid;gap:7px;align-content:start;font-size:14px;line-height:1.35;background:#fffdf8;border-radius:14px}
+.forge-log li{display:grid;grid-template-columns:36px 1fr;gap:9px;color:var(--soft)}
+.forge-log time{font-variant-numeric:tabular-nums}.forge-log .now{color:var(--ink);font-weight:640}.forge-log .part{display:block;border-top:1px solid var(--edge);padding-top:7px;font-weight:600}
 .forge-log .busy.now{color:#8a5a00}.forge-log .good.now{color:#126044}.forge-log .fail.now{color:#9e2a37}
-.forge-out{grid-column:1/-1;padding:0 clamp(20px,3vw,40px)}
+.forge-desk{min-height:104px;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:20px;background:var(--desk);transition:background-color .5s;padding:clamp(20px,2.4vw,30px) clamp(20px,3.4vw,48px)}
+.forge-sum{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;flex:1;min-width:0}.forge-sum strong{font-size:18px;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:118px}.forge-sum .pits{flex:1 1 300px}
+.forge-desk .hop::before{animation:gBeat 1.1s calc(var(--i)*90ms) ease-in-out infinite}
+.forge-out{grid-column:1/-1;padding:0 clamp(20px,3.4vw,48px);background:var(--desk);transition:background-color .5s;position:relative;z-index:2}
+.forge-out:has(.slip){padding-bottom:clamp(24px,3vw,40px)}
 .forge-slips{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
-.slip{position:relative;display:flex;gap:12px;background:#fffefa;border-radius:5px;padding:15px 46px 15px 16px;font-size:15px;line-height:1.38;box-shadow:0 3px 0 #6b56a02e;transform:rotate(var(--turn));animation:gSlip .55s calc(var(--i)*110ms) var(--bounce) backwards;overflow-wrap:anywhere;min-width:0}
+.slip{position:relative;display:flex;gap:12px;background:#fffefa;border-radius:4px;padding:15px 46px 15px 16px;font-size:15px;line-height:1.38;box-shadow:0 2px 0 #2a1f4a26;transform:rotate(var(--turn));overflow-wrap:anywhere;min-width:0}
 .slip b{flex:none;font:italic 600 20px/1.1 Lora,serif;color:var(--blue)}.slip .rich{min-width:0}
 .stamp{position:absolute;right:10px;top:11px;width:29px;height:29px;border-radius:50%;display:grid;place-items:center;border:2px dashed #cfc7e2}
 .stamp .icon{stroke-width:2.8}
-.sure .stamp,.unsure .stamp{border-style:solid;animation:gStamp .4s calc(var(--i)*90ms) var(--bounce) backwards}
+.sure .stamp,.unsure .stamp{border-style:solid;animation:gStamp .34s calc(var(--i)*110ms) cubic-bezier(.3,1.5,.5,1) backwards}
 .sure .stamp{border-color:#20a073;color:#126044;background:#dcf5e8}.unsure .stamp{border-color:#d79b16;color:#8a5a00;background:#fff2cd}.plain .stamp{color:var(--soft)}
-.forge[data-mood=check] .slip:not(.sure,.unsure,.plain) .stamp{animation:gSpin 1.6s linear infinite}
-.forge-foot{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:22px clamp(20px,3vw,40px) clamp(20px,3vw,34px)}
-.forge-sum{display:flex;flex-wrap:wrap;align-items:center;gap:14px;flex:1}.forge-sum strong{font-size:18px;white-space:nowrap}
-.forge .pit:not(.full,.hop){background:#fff8}
+@keyframes gBeat{0%,100%{transform:scale(.62);opacity:.55}50%{transform:none;opacity:1}}
+@keyframes gStamp{from{opacity:0;transform:scale(1.9) rotate(-18deg)}}
 @keyframes gNod{50%{transform:translateY(-4px) rotate(2.4deg)}}
-@keyframes gNo{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
-@keyframes gBlink{0%{opacity:.85}46%{opacity:0}54%{opacity:.85}60%{opacity:0}66%{opacity:.85}}
-@keyframes gTape{0%{height:0}86%{height:46%;opacity:1;transform:none}100%{height:46%;opacity:0;transform:translateY(30px) rotate(9deg)}}
-@keyframes gLook{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
-@keyframes gWave{0%,100%{height:5px;opacity:.28}45%{height:28px;opacity:.95}}
-@keyframes gRun{0%,55%,100%{opacity:.2;transform:none}20%{opacity:1;transform:scaleY(2)}}
 @keyframes gIn{from{opacity:0;transform:translateX(12px)}}
-@keyframes gSlip{from{opacity:0;transform:translateY(-46px) rotate(0) scale(.86)}}
-@keyframes gStamp{from{opacity:0;transform:scale(2.2) rotate(-24deg)}}
-@keyframes gSpin{to{transform:rotate(1turn)}}
-@media(max-width:900px){.forge{grid-template-columns:1fr}.forge-side{max-height:178px;padding:16px 18px;margin:0 clamp(12px,3vw,40px) 4px}.forge-out{padding-top:16px}.three{grid-template-columns:1fr 1fr}.three label:first-child{grid-column:1/-1}}
-@media(max-width:560px){.forge{border-radius:20px}.forge-road{min-height:136px;gap:2px}.forge-road::before{bottom:64px}.forge-pic{width:54px;height:60px}.robot .forge-pic,.owl .forge-pic{width:78px;height:88px}.forge-stop small{font-size:12px}.server .forge-pic>.icon{padding:10px;width:27px}.forge-say{min-height:104px}.forge-slips{grid-template-columns:1fr}.way-top img{width:78px}.doubt{flex-wrap:wrap}.doubt span{flex:1 1 200px}.picks-row span{padding:8px 13px}}
+@media(max-width:1330px){.forge-steps{display:grid;grid-template-columns:repeat(2,max-content);gap:10px 26px}}
+@media(max-width:900px){.forge{grid-template-columns:1fr}.robot-stage{max-width:470px;margin:10px auto 0;order:0}.forge-main{padding:18px 24px 26px;gap:18px;order:-1}.forge-time{position:absolute;right:24px;top:22px}.forge-say{min-height:112px;padding-right:76px}.robot-stage{margin-bottom:-34px}.three{grid-template-columns:1fr 1fr}.three label:first-child{grid-column:1/-1}}
+@media(max-width:560px){.forge{border-radius:20px}.forge-main{padding:18px 18px 12px}.forge-time{right:18px;top:18px;font-size:27px}.forge-say{min-height:146px;padding-right:64px}.robot-stage{margin-bottom:-26px}.forge-steps{gap:8px 14px}.forge-steps li{font-size:14px}.forge-desk{flex-direction:column;align-items:stretch;padding:20px 18px}.forge-desk>.btn{width:100%}.forge-out{padding-inline:18px}.forge-sum .pits{flex-basis:100%}.forge-slips{grid-template-columns:1fr}.way-top img{width:78px}.doubt{flex-wrap:wrap}.doubt span{flex:1 1 200px}.picks-row span{padding:8px 13px}}
 @media(prefers-reduced-motion:reduce){.forge *,.forge{animation:none!important;transition:none!important}}
 
 @media(max-width:900px){.way.ai{grid-row:auto}}
+
+/* сахна редактордың ішінде: үстіңгі блокпен арасы ашық */
+section+.forge,div+.forge{margin-top:20px}

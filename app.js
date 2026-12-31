@@ -146,7 +146,7 @@ async function withLive(run) {
 async function withHistory(run) { await Promise.all([need('live.css'), need('history.js'), need('sound.js').catch(() => {})]); return run(); }
 async function withForms(run) { await Promise.all([need('forms.css'), need('forms.js'), need('ai.css'), need('ai.js')]); return run(); }
 async function withQuest(run) { await Promise.all([need('forms.css'), need('quest.js')]); return run(); }
-async function withAi(run) { await Promise.all([need('ai.css'), need('ai.js'), need('edit.js')]); return run(); }
+async function withAi(run) { await Promise.all([need('ai.css'), need('robot.js'), need('ai.js'), need('edit.js'), need('editor.css')]); return run(); }
 /** Дыбыс файлы жүктелмесе де, ойын жүре береді */
 const sfx = name => window.Sound?.play(name);
 function soundButton(key) {

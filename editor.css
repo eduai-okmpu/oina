@@ -1,0 +1,52 @@
+/* Тест редакторы: мұқаба, құралдар, жиналатын сұрақтар, төмендегі шеңберлер */
+.editor{padding-bottom:70px}
+.ed-top{display:grid;grid-template-columns:minmax(0,1fr) clamp(230px,27vw,350px);background:var(--stock);border-radius:28px;overflow:hidden;margin-bottom:18px;transition:background-color .4s}
+.ed-say{display:grid;gap:18px;padding:clamp(22px,3vw,38px)}
+.ed-say h1{font-size:16px;font-weight:600;letter-spacing:0;color:#201c26c4;display:flex;flex-wrap:wrap;gap:4px 16px}.ed-say h1 span{font-weight:480}
+.ed-say .ed-title{font-size:clamp(28px,3.5vw,46px);font-weight:720;letter-spacing:-.045em;line-height:1.1;padding:0 0 8px;border:0;border-bottom:2.5px solid #201c2638;border-radius:0;background:none;box-shadow:none;width:100%;text-overflow:ellipsis;transition:border-color .2s}
+.ed-say .ed-title:hover{border-color:#201c2680}.ed-say .ed-title:focus{outline:0;border-color:var(--blue)}.ed-title::placeholder{color:#201c2670}
+.ed-picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.ed-say :is(select,label>input){background-color:#fffefa;border-color:transparent}
+.ed-top::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#fff6 1px,transparent 1px) 0 0/28px 28px,linear-gradient(90deg,#fff6 1px,transparent 1px) 0 0/28px 28px;-webkit-mask:linear-gradient(90deg,transparent 35%,#000);mask:linear-gradient(90deg,transparent 35%,#000)}
+.ed-cover{position:relative;min-width:0}.ed-cover .cover{position:absolute;inset:0;height:100%;border-radius:0;background:none;overflow:visible;isolation:isolate}.ed-cover .cover:after{display:none}
+.ed-cover .cover img{height:88%;width:112%;bottom:-5%}.ed-cover .cover .shape{height:auto;width:104%;top:26%}.ed-cover .cover:before{left:4%;top:14%}
+
+.ed-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:18px;align-items:stretch}.ed-tools:has(.play-set[open]){grid-template-columns:1fr}
+.editor .ed-tools>*{margin-top:0}.editor .ai-tool.whole{align-content:center;border:0;padding:24px 26px}.editor .ai-tool.whole .ai-head img{width:58px;margin:-10px 0 -8px -4px}.editor .ai-tool.whole .hint{margin:-4px 0 0}
+.play-set>summary,.drawer>summary{display:flex;align-items:center;gap:16px;cursor:pointer;list-style:none;flex-wrap:nowrap!important}.play-set>summary::-webkit-details-marker,.drawer>summary::-webkit-details-marker{display:none}
+.play-set>summary img,.drawer>summary img{width:74px;height:74px;object-fit:contain;flex:none;transition:transform .3s cubic-bezier(.3,1.4,.5,1)}:is(.play-set,.drawer)>summary:hover img{transform:rotate(-6deg) scale(1.05)}
+:is(.play-set,.drawer)>summary span{flex:1;min-width:0;display:grid;gap:5px}:is(.play-set,.drawer)>summary strong{font-size:18px;line-height:1.2;letter-spacing:-.02em}:is(.play-set,.drawer)>summary small{font-size:14px;color:var(--soft);line-height:1.4}
+.play-set:not([open]){display:grid;align-content:center}
+.chev{flex:none;width:10px;height:10px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .22s;margin:0 5px}
+[open]>summary .chev{transform:translateY(3px) rotate(-135deg)}
+.ed-extra{display:grid;gap:16px;margin-top:40px}.drawer>:not(summary){margin-top:16px}
+
+.ed-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:44px 0 6px}.ed-head h2 .hint{display:inline-block;vertical-align:middle;margin-left:10px;background:#ece6ff;border-radius:9px;font-size:16px;font-weight:650;letter-spacing:0;padding:4px 11px;color:#4a25ae}
+/* Сұрақ: шары төмендегі шеңбермен бір түсті */
+.editor .q{margin-top:14px;padding:18px 24px 24px;scroll-margin:24px}.editor .q.shut{padding-block:9px;contain-intrinsic-size:auto 66px;margin-top:9px}
+.editor .q.shut>:not(.qh){display:none}.q.shut .qh>:not(.q-open){display:none}.q:not(.shut) .gist{display:none}
+.q-open{display:flex;align-items:center;gap:15px;background:none;border:0;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-width:0}.q.shut .q-open{flex:1}.q:not(.shut) .q-open .chev{order:1;transform:translateY(3px) rotate(-135deg)}
+.ball{flex:none;display:grid;place-items:center;min-width:38px;height:38px;padding:0 7px;border-radius:19px;background:var(--c);color:#fff;font-size:16px;font-weight:720;font-variant-numeric:tabular-nums}
+.gist{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:4px 26px;align-items:center}.gist strong{font-weight:560;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.gist small{font-size:15px;color:#126044;display:flex;align-items:center;gap:7px;min-width:0;line-height:1.3}.gist small .icon{flex:none;stroke-width:3}.gist small .rich{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}.gist small.err{color:var(--err)}
+.q.shut:hover{border-color:#c9bfe9}.q.shut:hover .chev{border-color:var(--blue)}
+/* Дұрыс жауап: әріптің өзі басылады */
+.editor .opts:not(.tf) .opt{position:relative;gap:10px}.editor .opts:not(.tf) .opt>b{width:44px;height:44px;border-radius:12px;font-size:17px;transition:background-color .15s,color .15s}
+.editor .opt>input:is([type=radio],[type=checkbox]){position:absolute;left:0;top:50%;width:44px;height:44px;margin:-22px 0 0;opacity:0;order:0;cursor:pointer;z-index:1}
+.editor .opt:hover>b:has(+input:is([type=radio],[type=checkbox])){background:#d8f0e4;color:#126044}
+.editor .opt:has(>input:checked)>b{background:#20805c;color:#fff}.editor .opt:has(>input:checked)>input:not([type=radio],[type=checkbox]){border-color:#20805c;box-shadow:0 0 0 1px #20805c;background:#f3fbf7}
+.editor .opt>input:focus-visible+*,.editor .opt:has(>input:is([type=radio],[type=checkbox]):focus-visible)>b{outline:3px solid #b9a5f6;outline-offset:2px}
+.editor .ai-tool:not(.whole){margin-bottom:4px}
+
+/* Төменгі жолақ */
+.bar:has(.beads) .row{gap:22px}.bar .check{flex:none;gap:12px;font-weight:560}
+.beads{max-width:none!important;margin:0!important;gap:7px!important;padding:9px 24px!important;position:relative;scrollbar-width:none;justify-content:safe center!important;-webkit-mask:linear-gradient(90deg,transparent,#000 22px calc(100% - 22px),transparent);mask:linear-gradient(90deg,transparent,#000 22px calc(100% - 22px),transparent)}.beads::-webkit-scrollbar{display:none}
+.beads .pit{position:relative;width:30px;height:30px;transition:transform .22s cubic-bezier(.3,1.5,.5,1);isolation:isolate}.beads .pit::before{position:absolute;inset:2.5px;width:auto!important;height:auto!important;z-index:-1}
+.beads .pit span{font-size:12px;font-weight:720;color:#6d6679;font-variant-numeric:tabular-nums}.beads .pit.full span{color:#fff}
+.beads .pit:not(.full){box-shadow:inset 0 0 0 2px #d8a13a;background:#fff6df}.beads .pit:not(.full) span{color:#8a5a00}
+.beads .pit.odd::after{content:"";position:absolute;right:-1px;top:-1px;width:10px;height:10px;border-radius:50%;background:#f2b632;border:2px solid #fff}
+.beads .pit:hover{transform:translateY(-3px)}.beads .pit[aria-current]{transform:scale(1.24);box-shadow:0 0 0 2px #fff,0 0 0 4px var(--c)}
+@media(max-width:900px){.ed-tools{grid-template-columns:1fr}.ed-top{grid-template-columns:minmax(0,1fr) 210px}}
+@media(max-width:700px){.ed-top{grid-template-columns:1fr;border-radius:22px}.ed-cover{height:128px;order:-1}.ed-cover .cover img{height:118%;width:60%;bottom:-24%}.ed-cover .cover .shape{width:auto;height:160%;top:18%}.ed-say{padding-top:14px}.ed-picks{grid-template-columns:1fr 1fr;gap:12px}.ed-picks label:first-child{grid-column:1/-1}
+.editor .q{padding:14px 16px 20px}.gist{grid-template-columns:1fr}.ed-head{align-items:flex-end}:is(.play-set,.drawer)>summary img{width:58px;height:58px}
+.bar:has(.beads) .row{flex-wrap:wrap;gap:10px 14px}.beads{display:flex!important;order:-1;flex:1 0 100%!important;justify-content:flex-start!important;padding-block:7px!important}.bar .check{flex:1;font-size:14px;line-height:1.2}}
