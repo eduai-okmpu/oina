@@ -50,14 +50,27 @@ function splitRounds(order) {
   if(rounds.length>1 && rounds.at(-1).length===1)rounds.at(-1).unshift(rounds.at(-2).pop());
   return rounds;
 }
+/** Жарыста кезек сынып алдында өтеді, сондықтан ұзақ кроссворд пен пікір сұрау алынбайды */
+const raceQuestions=test=>test.questions.filter(q=>sound_(q)&&scored(q)&&kindOf(q)!=='cross');
+function cardsOf(test) {
+  const seen = new Set();
+  return [...(test.pairs || []).map(p => [p.left, p.right]), ...(test.words || []).map(w => [w.w, w.c]), ...test.questions.filter(q => ['mc', 'type', 'multi'].includes(kindOf(q)) && sound_(q)).map(q => [q.text.replace(GAP, '…'), shortAnswer(q)])]
+    .filter(([a, b]) => String(a).trim() && String(b).trim() && !seen.has(a) && seen.add(a)).slice(0, 500).map(([a, b], i) => ({ i, a, b }));
+}
+const canPlay=(test,mode)=>({quiz:()=>test.questions.some(sound_),pairs:()=>pairsOf(test).length>=2,race:()=>raceQuestions(test).length>=4,cross:()=>crossOf(test).length>=4,cards:()=>cardsOf(test).length>=2})[mode]();
 function validResume(state,mode,test){
   if(!state)return true;
-  const n=mode==='pairs'?pairsOf(test).length:test.questions.length;
   const index=(i,max)=>Number.isInteger(i)&&i>=0&&i<=max;
-  if(!Array.isArray(state.order)||state.order.length!==n||new Set(state.order).size!==n||!state.order.every(i=>index(i,n-1)))return false;
+  if(mode==='cross')return typeof state.f==='string'&&index(state.h,1e4);
+  if(mode==='cards')return Array.isArray(state.k);
+  const all=mode==='pairs'?pairsOf(test).length:mode==='race'?raceQuestions(test).length:test.questions.length;
+  if(!Array.isArray(state.order)||new Set(state.order).size!==state.order.length||!state.order.every(i=>index(i,all-1)))return false;
+  // Банктен тек бөлігі түседі, сондықтан викторинада рет сұрақ санынан қысқа болуы мүмкін
+  const n=state.order.length;
+  if(mode==='quiz'?!n:n!==all)return false;
   if(mode==='pairs')return index(state.r,splitRounds(state.order).length)&&index(state.bad,1e6);
   if(!index(state.i,n))return false;
-  if(mode==='quiz')return [0,10,20,40].includes(state.sec)&&index(state.score,n*1000)&&Array.isArray(state.bad)&&state.bad.every(i=>index(i,n-1));
+  if(mode==='quiz')return SECS.includes(state.sec)&&index(state.score,n*1000)&&Array.isArray(state.bad)&&state.bad.every(i=>state.order.includes(i));
   return Array.isArray(state.pos)&&state.pos.length>=2&&state.pos.length<=4&&index(state.goal,10)&&state.goal>=2&&state.pos.every(p=>index(p,state.goal));
 }
 async function playPage(show,id,mode,resume){
@@ -65,7 +78,8 @@ async function playPage(show,id,mode,resume){
   const [{card,test},sv]=await Promise.all([getTest(id),resume&&user?getSaves():null,need('sound.js').catch(()=>{})]);
   let state=sv?.find(x=>x.card.id===id&&x.mode===mode)?.state;
   if(state&&(state.v!==card.updated||!validResume(state,mode,test))){state=null;toast(t('changed'));}
-  if(mode==='pairs'?pairsOf(test).length<2:test.questions.length<(mode==='race'?4:1))return go('test/'+id);
+  if(!canPlay(test,mode))return go('test/'+id);
+  if(mode==='cards')return cardsPage(show,{card,test},state);
   document.title=test.title+' | Ойна';
   const box=h('div',{cls:'play game-'+mode});
   if(!await show(box)||!box.isConnected)return;
@@ -110,13 +124,10 @@ async function playPage(show,id,mode,resume){
     try{
       const r=await api('putSave',{test:id,mode,score,version:card.updated,title:card.title,...more});
       putSaved(card,mode,{best:r.best,last:score,games:r.games});
-      if(r.history)putPast({game:r.history,snap:sample(id)?id:id+'@'+card.updated,title:card.title,mode:'quiz',score,right:more.right,total:more.answers.split(',').length,answers:more.answers});
+      if(r.history)putPast({game:r.history,snap:sample(id)||/^D-/.test(id)?id:id+'@'+card.updated,title:card.title,mode:'quiz',score,right:more.right,total:more.total,answers:more.answers});
       best.textContent=(r.record?t('record')+' · ':'')+(mode==='race'?t('saved'):t('best',r.best));
       if(r.history)actions.append(link([icon('history',18),t('history')],'history/'+r.history,'line'));
-      if(r.balance!==undefined){
-        keepUser({coins:r.balance});
-        best.after(h('a',{cls:'won',href:'#/avatars'},coin(),h('strong',{},r.coins?'+'+r.coins:t('coinFull')),h('span',{},t('balance',r.balance))));
-      }
+      afterGame(r,best);
     }catch(e){best.textContent=errText(e);if(e.code==='changed')staleTest(id);}
   };
   g.end=finishScreen;
@@ -174,48 +185,68 @@ async function playPage(show,id,mode,resume){
     timers.forEach(clearTimeout);cancelAnimationFrame(g.raf);
     $app.querySelectorAll('.bits').forEach(e=>e.remove());
   };
-  ({quiz,pairs,race})[mode](g);
+  ({quiz,pairs,race,cross})[mode](g);
 }
 
-function askEl(g,q,seconds,answer,next,last){
-  const order=optionOrder(q);
+/** answer(ok, жылдамдық 0..1, тарих коды, f). fixed: жауаптардың реті өзгермейді; blind: дұрыс-бұрысы соңында ғана айтылады */
+/** Ойын біткенде серверден келген сыйлықтар: тиын, күн сериясы, жетістіктер */
+function afterGame(r,after){
+  change(()=>keepUser({...(r.balance!==undefined?{coins:r.balance}:{}),...(r.days?{days:r.days}:{})}));
+  if(r.balance!==undefined&&(r.coins||r.full))after.after(h('a',{cls:'won',href:'#/avatars'},coin(),h('strong',{},r.coins?'+'+r.coins:t('coinFull')),h('span',{},t('balance',r.balance))));
+  if(r.dayUp)after.after(h('a',{cls:'won flame',href:'#/progress'},icon('fire',24),h('strong',{},t('dayN',r.days.now)),h('span',{},t('dayKept'))));
+  need('quest.js').then(()=>checkMarks()).catch(()=>{});
+}
+function askEl(g,q,seconds,answer,next,last,{fixed=false,blind=false}={}){
+  const P=pose(q,fixed), pick=isPick(P.kind), video=P.m?.t==='yt';
+  // Видеосы бар сұраққа асықтырмаймыз
+  if(video)seconds=0;
+  seconds=Math.round(seconds*(KIND_TIME[P.kind]||1));
   const timer=h('div',{cls:'time-left'},icon('quiz',21),h('span',{},seconds));
   const strip=h('div',{cls:'time-strip'},h('b'));
   const feedback=h('div',{cls:'say',role:'status'});
   const controls=h('div',{cls:'slot'});
-  const text=h('div',{cls:'q-text',tabindex:-1},rich(q.text));
-  const head=h('div',{cls:'ask print'},
-    h('div',{cls:'question-art','aria-hidden':'true'},modeArt(g.mode)),
-    seconds?timer:null,text,seconds?strip:null);
-  let ended=false,from=performance.now();
+  const text=h('div',{cls:'q-text',tabindex:-1},gapText(q.text));
+  const head=h('div',{cls:'ask print'+(P.m?' with-media':'')},
+    !P.m&&h('div',{cls:'question-art','aria-hidden':'true'},modeArt(g.mode)),
+    seconds?timer:null,mediaEl(P.m),text,!pick&&h('p',{cls:'q-how'},t('kd_'+P.kind)),seconds?strip:null);
+  let ended=false,from=performance.now(),field=null,buttons=[];
   g.unfreeze=elapsed=>{from+=elapsed;};
-  const finish=choice=>{
+  const finish=raw=>{
     if(ended||g.paused||g.over)return;
     ended=true;g.clockRunning=false;cancelAnimationFrame(g.raf);
-    const fraction=seconds?Math.max(0,1-(performance.now()-from)/(seconds*1000)):1;
-    if(seconds&&fraction===0)choice=null;
-    const ok=choice===q.correct;
-    buttons.forEach((b,k)=>{
+    const fraction=video?.5:seconds?Math.max(0,1-(performance.now()-from)/(seconds*1000)):1;
+    const a=raw===null?null:cleanAnswer(P,raw), {f,v}=judge(q,P,a), ok=f===1||f===null, sol=solution(q,P);
+    const bonus=answer(ok,fraction,v,f);
+    g.keys=null;
+    if(blind){sfx('tap');buttons.forEach((b,k)=>{b.disabled=true;b.classList.toggle('sunk',k!==a);});field?.lock(a);controls.replaceChildren();return g.after?g.after(220,next):setTimeout(next,220);}
+    if(pick)buttons.forEach((b,k)=>{
       b.disabled=true;
-      const right=order[k]===q.correct, wrong=order[k]===choice&&!right;
+      if(P.kind==='poll'){b.classList.add(k===a?'mine':'sunk');return;}
+      const right=k===sol.key, wrong=k===a&&!right;
       b.classList.add(right?'right':wrong?'wrong':'sunk');
       if(right||wrong)b.append(icon(right?'tick':'close',24));
-    });
-    const goodButton=buttons[order.indexOf(q.correct)];
-    const bonus=answer(ok,fraction,choice);
-    sfx(ok?'good':'bad');
-    if(ok)popPaper(goodButton);
+    });else{field.show(sol,a,ok);if(P.kind==='type')text.replaceChildren(gapText(q.text,ok?a:sol.answers[0]));}
+    if(f!==null){sfx(ok?'good':'bad');if(ok)popPaper(pick?buttons[sol.key]:field.el);}
     feedback.classList.add(ok?'yes':'no');
-    feedback.append(h('strong',{},ok?[t('right_'),bonus?'  +'+bonus:'']:choice===null?t('timeUpShort'):t('missShort')),
-      q.explanation?h('p',{},rich(q.explanation)):!ok?h('p',{},t('correctIs'),' ',rich(q.options[q.correct])):'');
+    feedback.append(h('strong',{},f===null?t('kdThanks'):ok?[t('right_'),bonus?'  +'+bonus:'']:a===null?t('timeUpShort'):f>0&&bonus?[t('kdPart'),'  +'+bonus]:t('missShort')),
+      q.explanation?h('p',{},rich(q.explanation)):!ok&&pick?h('p',{},t('correctIs'),' ',trueAnswer(q)):'',
+      !ok&&q.simple?h('details',{cls:'simple'},h('summary',{},t('simpler')),h('p',{},rich(q.simple))):'');
     const advance=btn([t(last()?g.practice?'backResult':'finish':'next'),icon('arrow',20)],next,'big');
-    controls.append(advance);
+    controls.replaceChildren(advance);
     advance.focus({preventScroll:true});advance.scrollIntoView({block:'nearest'});
-    g.keys=null;
   };
-  const buttons=order.map((i,k)=>h('button',{type:'button',cls:'ans',style:'--i:'+k,onclick:()=>finish(i)},
-    h('b',{},optionMark(q,k)), rich(q.options[i]),h('kbd',{},String(k+1))));
-  g.keys=e=>{const k=Number(e.key)-1;if(k>=0&&k<buttons.length)finish(order[k]);};
+  if(pick){
+    buttons=P.o.map((x,k)=>h('button',{type:'button',cls:'ans',style:'--i:'+k,onclick:()=>finish(k)},
+      h('b',{},optionMark(q,k)), rich(x),h('kbd',{},String(k+1))));
+    g.keys=e=>{const k=Number(e.key)-1;if(k>=0&&k<buttons.length)finish(k);};
+  }else{
+    const send=btn([t('kdCheck'),icon('arrow',20)],()=>{const a=field.get();if(a!==null)finish(a);},'big');
+    const ready=()=>{send.disabled=field.get()===null;};
+    field=widget(P,{change:()=>ready(),submit:()=>{if(field.get()!==null)finish(field.get());},type:s=>{if(GAP.test(q.text))text.replaceChildren(gapText(q.text,s));}});
+    controls.append(send);ready();
+    g.keys=e=>{if(e.key==='Enter'&&!send.disabled&&!e.target.closest?.('button,input'))finish(field.get());else field.key?.(e);};
+    if(field.focus&&matchMedia('(pointer:fine)').matches)setTimeout(()=>field.focus(),60);
+  }
   if(seconds){
     g.clockRunning=true;
     const tick=()=>{
@@ -224,29 +255,34 @@ function askEl(g,q,seconds,answer,next,last){
         timer.lastChild.textContent=String(Math.ceil(left));
         strip.style.setProperty('--time',left/seconds);
         head.classList.toggle('urgent',left<=Math.min(5,seconds*.25));
-        if(!left){finish(null);return;}
+        // Уақыт біткенде толтырылып қойған жауап есепке алынады
+        if(!left){finish(pick?null:(field.draft||field.get)());return;}
       }
       g.raf=requestAnimationFrame(tick);
     };
     g.raf=requestAnimationFrame(tick);
   }
-  return h('div',{cls:'stage'},head,h('div',{cls:'answers'+(isTf(q)?' tf':'')},buttons),
+  return h('div',{cls:'stage kind-'+P.kind},head,pick?h('div',{cls:'answers'+(isTf(q)?' tf':'')},buttons):h('div',{cls:'field'},field.el),
     h('div',{cls:'foot-row'},feedback,controls));
 }
 
 function quiz(g){
-  const Q=g.test.questions;
-  const st={streak:0,peak:0,...(g.state||{order:shuffle(Q.map((_,i)=>i)),i:0,bad:[],score:0,sec:Number(opts.quiz)})};
+  const Q=g.test.questions, play=playOf(g.test), id=g.card.id;
+  const st={streak:0,peak:0,...(g.state||{order:drawQuestions(g.test,{can:sound_,seen:seenBox.get(id),play}),i:0,bad:[],score:0,sec:Number(opts.quiz??play.sec)})};
+  const total=st.order.filter(i=>scored(Q[i])).length;
   let practiceIndex=0,firstResult=null;
   const retry=()=>{cancelAnimationFrame(g.raf);firstResult.querySelector('.big').textContent=String(st.score);g.practice=true;g.over=false;practiceIndex=0;draw();};
   function end(){
-    const review=st.bad.length?h('details',{cls:'review'},h('summary',{},t('review')+' ('+st.bad.length+')'),
-      st.bad.map(i=>h('article',{},h('p',{},rich(Q[i].text)),h('strong',{},rich(Q[i].options[Q[i].correct])),
+    const right=total-st.bad.length, share=total?Math.round(right*100/total):100;
+    const review=st.bad.length?h('details',{cls:'review',open:play.answers==='end'},h('summary',{},t('review')+' ('+st.bad.length+')'),
+      st.bad.map(i=>h('article',{},h('p',{},gapText(Q[i].text)),h('strong',{},trueAnswer(Q[i])),
         Q[i].explanation&&h('p',{cls:'hint'},rich(Q[i].explanation))))):null;
-    g.end(st.score,[h('h1',{},t('resT')),h('div',{cls:'big'},String(st.score)),h('p',{},t('correctN',Q.length-st.bad.length,Q.length)),
+    seenBox.add(id,st.order,Q.length);
+    g.end(st.score,[h('h1',{},t('resT')),h('div',{cls:'big'},String(st.score)),h('p',{},t('correctN',right,total)),
+      play.goal>0&&h('p',{cls:'goal '+(share>=play.goal?'ok-text':'err')},t(share>=play.goal?'goalYes':'goalNo',share,play.goal)),
       badge('bolt',t('longest',st.peak)),review],st.bad.length?retry:null,
       // Барлық сұрақтың жауабы белгілі болса ғана тарихқа жазылады
-      st.log&&st.log.split(',').length===Q.length?{answers:st.log,right:Q.length-st.bad.length}:{});
+      st.log&&st.log.split(',').length===st.order.length?{answers:st.log,right,total}:{});
     firstResult=g.box.querySelector('.result');
   }
   function draw(){
@@ -256,26 +292,28 @@ function quiz(g){
       if(!practice)return end();
       g.over=true;g.practice=false;g.render(g.top(),firstResult);return;
     }
+    const blind=play.answers==='end'&&!practice;
     const points=badge('star',h('span',{},t('points',st.score)),'score');
     const streak=badge('bolt',h('span',{},t('streak',st.streak)),'streak');
-    const progress=progressRow(i,order.length,practice?[]:st.bad.map(n=>st.order.indexOf(n)));
+    const progress=progressRow(i,order.length,practice||blind?[]:st.bad.map(n=>st.order.indexOf(n)));
     const hud=h('div',{cls:'game-row'},
-      h('strong',{},practice?t('review'):t('question',i+1,order.length)),progress,!practice&&[streak,points]);
+      h('strong',{},practice?t('review'):t('question',i+1,order.length)),progress,!practice&&!blind&&[streak,points]);
     g.snapshot=()=>st;
-    g.render(g.top(),hud,askEl(g,Q[order[i]],practice?0:st.sec,(ok,fraction,choice)=>{
+    g.render(g.top(),hud,askEl(g,Q[order[i]],practice?0:st.sec,(ok,fraction,v,f)=>{
       const mark=progress.querySelector('.here');
-      if(mark)mark.className=ok?'done':'missed';
+      if(mark)mark.className=ok||blind?'done':'missed';
       if(practice){practiceIndex++;return;}
-      st.log=(st.log?st.log+',':'')+order[i]+':'+(choice===null?-1:choice);
-      const add=ok?500+Math.round(fraction*500):0;
-      if(ok){
-        st.score+=add;st.streak++;st.peak=Math.max(st.peak,st.streak);
-        points.lastChild.textContent=t('points',st.score);points.classList.add('pop');
-        streak.classList.add('pop');
-      }else{st.bad.push(order[i]);st.streak=0;}
+      st.log=(st.log?st.log+',':'')+order[i]+':'+v;
+      st.i++;
+      if(f===null)return 0;
+      const add=ok?500+Math.round(fraction*500):Math.round(partOf(f)*500);
+      st.score+=add;
+      if(ok){st.streak++;st.peak=Math.max(st.peak,st.streak);streak.classList.add('pop');}
+      else{st.bad.push(order[i]);st.streak=0;}
+      if(add){points.lastChild.textContent=t('points',st.score);points.classList.add('pop');}
       streak.lastChild.textContent=t('streak',st.streak);
-      st.i++;return add;
-    },draw,()=>i+1===order.length));
+      return add;
+    },draw,()=>i+1===order.length,{fixed:!play.options,blind}));
   }
   draw();
 }
@@ -418,7 +456,7 @@ function pairs(g){
 }
 
 function race(g){
-  const Q=g.test.questions,n=Math.min(Number(opts.race),Math.floor(Q.length/2));
+  const Q=raceQuestions(g.test),n=Math.min(Number(opts.race),Math.floor(Q.length/2));
   const st=g.state||{order:shuffle(Q.map((_,i)=>i)),i:0,pos:Array(n).fill(0),goal:Math.max(2,Math.min(10,Math.ceil(Q.length/n*.7))),
     names:teamNames.slice(0,n)};
   const N=st.pos.length,total=Q.length-Q.length%N;

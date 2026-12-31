@@ -8,7 +8,7 @@ Object.assign(I18N, {
   gSource: 'Өз мәтініңіз бойынша құру', gSourceP: 'Оқулықтан немесе конспектіден үзінді қойыңыз. Сұрақтар тек осы мәтінге сүйенеді.', gSourceN: '{0} / 8000 таңба',
   gMore: 'Қосымша баптау', gOptions: 'Жауап саны', gExplain: 'Түсіндірме', gExplain_none: 'Жоқ', gExplain_short: 'Қысқа', gExplain_full: 'Толық шешуі',
   gPairs: '«Жұбын тап» ойынына жұптар қосу', gCheck: 'Жауаптарды екінші модель қайта шешіп шықсын', gCheckP: 'Сәл ұзағырақ, бірақ қате белгіленген жауапты байқауға көмектеседі',
-  gWish: 'Қосымша тілек', gWishPh: 'Мысалы: сандар ауызша есептеуге оңай болсын', gKind: 'Сұрақ түрі', gCount: 'Сұрақ саны',
+  gWish: 'Қосымша тілек', gWishPh: 'Мысалы: сандар ауызша есептеуге оңай болсын', gKind: 'Сұрақ түрі', gKindHint: 'Бірнешеуін таңдауға болады', gSkip: '{0} сұрақты (сөзін жазу, ретке қою, топтау) өзіңіз қараңыз', gCount: 'Сұрақ саны',
   gYou: 'Сіз', gServer: 'Сервер', gWriter: 'ЖИ жазады', gChecker: 'Қайта тексеру',
   gSend: 'Сұраныс серверге кетті', gSendP: 'Сервердің жауабын күтіп тұрмыз',
   gGot: 'Сервер қабылдады', gGotP: 'Бүгін тағы {0} сұраныс жіберуге болады',
@@ -23,8 +23,11 @@ Object.assign(I18N, {
   doubt: 'ЖИ бұл сұрақты қайта шешкенде басқа жауап шықты. Дұрыс жауабын өзіңіз тексеріңіз.', doubtOk: 'Тексердім'
 });
 const AI_NAMES = { 'gemma-4-26b-a4b-it': 'Gemma 4', 'gemma-4-31b-it': 'Gemma 4 31B', 'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite' };
+const AI_ASK = ['mc', 'tf', 'multi', 'type', 'order', 'sort'];
+/** Сұрақтар бөліп-бөліп сұралады. Түр көп болса, әр бөлікке кезекпен тиеді, сонда ешқайсысы қалып қоймайды */
+const turn = (kinds, done, count) => Array.from({ length: Math.min(kinds.length, count) }, (_, i) => kinds[(done + i) % kinds.length]);
 const aiName = m => AI_NAMES[m] || m || 'ЖИ';
-const AI_SET = { subject: 'physics', grade: '', lang: 'kk', count: 10, kind: 'mc', level: 'medium', focus: [], options: 4, explain: 'short', pairs: true, check: true };
+const AI_SET = { subject: 'physics', grade: '', lang: 'kk', count: 10, kinds: ['mc'], level: 'medium', focus: [], options: 4, explain: 'short', pairs: true, check: true };
 const aiKept = () => { try { return { ...AI_SET, ...JSON.parse(store.get('oina_ai')) }; } catch { return { ...AI_SET }; } };
 const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
@@ -49,7 +52,7 @@ async function generate(a, on = {}, stop) {
     on.send?.(count, had);
     const steps = [], unfollow = follow(job, e => { steps.push(e.s); on.step?.(e, count); });
     let r;
-    try { r = await Promise.race([api('generate', { ...a, job, count, avoid: [...a.avoid || [], ...(all ? all.questions.map(q => q.text) : [])] }), halt]); }
+    try { r = await Promise.race([api('generate', { ...a, job, count, kinds: turn(a.kinds, all?.questions.length || 0, count), avoid: [...a.avoid || [], ...(all ? all.questions.map(q => q.text) : [])] }), halt]); }
     catch (e) { if (all) { toast(errText(e)); break; } throw e; }
     finally { unfollow(); }
     if (!r) break;
@@ -119,7 +122,7 @@ function forge(a, back) {
     read: () => tell(t('gRead'), t('gReadP'), 'read'),
     found: () => { deal(e.texts); tell(t('gFound', e.texts.length), '', 'read'); },
     check: () => { travel('owl'); tell(t('gCheckS', aiName(e.model)), t('gCheckSP'), 'check'); }, check_busy: () => tell(t('gBusy', aiName(e.model)), t('gBusyP'), 'busy'),
-    checked: () => { stamp(e.bad); tell(e.bad.length ? t('gDoubts', e.bad.length) : t('gChecked'), e.bad.length ? t('gDoubtsP') : '', e.bad.length ? 'busy' : 'good'); },
+    checked: () => { stamp(e.bad); tell(e.bad.length ? t('gDoubts', e.bad.length) : t('gChecked'), e.bad.length ? t('gDoubtsP') : e.skip ? t('gSkip', e.skip) : '', e.bad.length ? 'busy' : 'good'); },
     unchecked: () => { stamp(null); tell(t('gUnchecked'), t('gUncheckedP'), 'busy'); }
   })[e.s]?.();
   const on = {
@@ -163,16 +166,16 @@ function aiForm(kept) {
   const topic = h('textarea', { cls: 'topic', rows: 2, maxlength: 300, placeholder: t('gTopicPh') });
   const sj = subjectSelect(kept.subject), gr = gradeSelect(kept.grade, 'anyGr'), ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v, selected: v === kept.lang }, l)));
   const words = (k, list) => list.map(v => [v, t(k + '_' + v)]);
-  const [cn, count] = picks('gc', [5, 10, 15, 20, 30].map(v => [v, String(v)]), kept.count), [kd, kind] = picks('gk', words('kind', ['mc', 'tf', 'mix']), kept.kind), [lv, level] = picks('gl', words('gLevel', ['easy', 'medium', 'hard', 'mix']), kept.level);
+  const [cn, count] = picks('gc', [5, 10, 15, 20, 30].map(v => [v, String(v)]), kept.count), [kd, kinds] = picks('gk', words('kind', AI_ASK), kept.kinds, true), [lv, level] = picks('gl', words('gLevel', ['easy', 'medium', 'hard', 'mix']), kept.level);
   const [fc, focus] = picks('gf', words('gFocus', ['theory', 'tasks', 'formulas', 'life', 'errors', 'facts']), kept.focus, true), [op, options] = picks('go', [[3, '3'], [4, '4']], kept.options), [ex, explain] = picks('ge', words('gExplain', ['none', 'short', 'full']), kept.explain);
   const [pr, pairs] = flip(t('gPairs'), kept.pairs), [ck, check] = flip(t('gCheck'), kept.check, t('gCheckP'));
   const size = h('small', { cls: 'hint' }, t('gSourceN', 0)), source = h('textarea', { rows: 7, maxlength: 8000, 'aria-label': t('gSource'), oninput: () => { size.textContent = t('gSourceN', source.value.length); } }), wish = h('input', { maxlength: 400, placeholder: t('gWishPh') });
   const el = [h('label', {}, t('topic'), topic), h('div', { cls: 'three' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln)),
-    h('div', { cls: 'pair-set' }, block(t('gCount'), cn), block(t('gKind'), kd)), block(t('gLevel'), lv), block(t('gFocus'), fc, t('gFocusHint')),
+    block(t('gCount'), cn), block(t('gKind'), kd, t('gKindHint')), block(t('gLevel'), lv), block(t('gFocus'), fc, t('gFocusHint')),
     h('details', { cls: 'fold' }, h('summary', {}, icon('file', 20), t('gSource')), h('p', { cls: 'hint' }, t('gSourceP')), source, size),
     h('details', { cls: 'fold' }, h('summary', {}, icon('pen', 20), t('gMore')), h('div', { cls: 'pair-set' }, block(t('gExplain'), ex), block(t('gOptions'), op)), h('label', {}, t('gWish'), wish), ck, pr)];
   const read = () => {
-    const set = { subject: sj.value, grade: gr.value, lang: ln.value, count: Number(count()), kind: kind(), level: level(), focus: focus(), options: Number(options()), explain: explain(), pairs: pairs.checked, check: check.checked };
+    const set = { subject: sj.value, grade: gr.value, lang: ln.value, count: Number(count()), kinds: kinds().length ? kinds() : ['mc'], level: level(), focus: focus(), options: Number(options()), explain: explain(), pairs: pairs.checked, check: check.checked };
     store.set('oina_ai', JSON.stringify(set), true);
     return { ...set, topic: topic.value.trim(), source: source.value.trim(), wish: wish.value.trim() };
   };
@@ -202,18 +205,19 @@ function newPage(show) {
     h('section', { cls: 'way file' }, modeArt('file'), h('h2', {}, t('fromFile')), h('p', {}, t('fromFileP')), file, h('button', { type: 'button', cls: 'linkish', style: 'text-align:left', onclick: () =>
       saveFile('oina-ulgi.csv', '\ufeff' + ('Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған\r\nДыбыс вакуумда тарайды;Бұрыс;;;;;Дыбысқа орта керек'), 'text/csv') }, t('template')),
       btn(t('choose'), () => file.click())),
+    h('section', { cls: 'way hand' }, modeArt('form'), h('h2', {}, t('formNew')), h('p', {}, t('formNewP')), link(t('formGo'), 'formedit')),
     h('section', { cls: 'way hand' }, modeArt('pen'), h('h2', {}, t('byHand')), h('p', {}, t('byHandP')), btn(t('openForm'), () => { if (!draft || draft.id || !draft.dirty) draft = { id: '', test: blank(), public: false }; go('edit'); })));
   show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('newT'))), ways));
 }
 /** Дайын тестке сұрақ қосу: сол баптаулар, сол сахна */
 function aiMore(x, add) {
   const kept = aiKept(), topic = h('input', { maxlength: 300, 'aria-label': t('topic'), placeholder: x.title || t('topic') });
-  const [cn, count] = picks('mc', [3, 5, 10].map(v => [v, String(v)]), 5), [kd, kind] = picks('mk', ['mc', 'tf', 'mix'].map(v => [v, t('kind_' + v)]), kept.kind), [lv, level] = picks('ml', ['easy', 'medium', 'hard'].map(v => [v, t('gLevel_' + v)]), kept.level === 'mix' ? 'medium' : kept.level);
+  const [cn, count] = picks('mc', [3, 5, 10].map(v => [v, String(v)]), 5), [kd, kinds] = picks('mk', AI_ASK.map(v => [v, t('kind_' + v)]), kept.kinds, true), [lv, level] = picks('ml', ['easy', 'medium', 'hard'].map(v => [v, t('gLevel_' + v)]), kept.level === 'mix' ? 'medium' : kept.level);
   const go_ = btn([icon('spark', 18), t('gAdd')], async () => {
     const about = topic.value.trim() || x.title.trim();
     if (about.length < 3) { toast(t('e_no_topic')); return topic.focus(); }
     const back = () => f.el.replaceWith(el);
-    const f = forge({ ...kept, topic: about, subject: x.subject, grade: x.grade, lang: x.lang, count: Number(count()), kind: kind(), level: level(), pairs: false, avoid: x.questions.map(q => q.text).filter(Boolean) }, back);
+    const f = forge({ ...kept, topic: about, subject: x.subject, grade: x.grade, lang: x.lang, count: Number(count()), kinds: kinds().length ? kinds() : ['mc'], level: level(), pairs: false, avoid: x.questions.map(q => q.text).filter(Boolean) }, back);
     el.replaceWith(f.el); f.el.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
     const z = await f.run;
     if (z === undefined) return;
@@ -227,8 +231,8 @@ function prompt_(a) {
   const level = { easy: 'жеңіл, негізгі ұғымдарға', medium: 'орташа, түсінуге', hard: 'қиын, бірнеше қадам ойлауға', mix: 'жеңілінен қиынына қарай' }[a.level];
   const explain = { none: 'explanation өрісін бос қалдыр.', short: 'explanation: бір қысқа сөйлем.', full: 'explanation: шешуін қадамдап жаз.' }[a.explain], wrong = a.options - 1;
   return `Мектеп тестін құрастыр. Тақырып: ${a.topic}. Пән: ${t('s_' + a.subject)}. Сынып: ${a.grade || 'кез келген'}. Тест тілі: ${{ kk: 'қазақ тілі', en: 'ағылшын тілі' }[a.lang]}. Сұрақ саны: ${a.count}. Жұп саны: ${a.pairs ? Math.min(12, a.count) : 0}. Қиындығы: ${level}.${a.focus.length ? ' Сұрақтар мыналарға арналсын: ' + a.focus.map(k => t('gFocus_' + k).toLowerCase()).join(', ') + '.' : ''}${a.wish ? ' Қосымша тілек: ' + a.wish + '.' : ''}
-${a.kind === 'tf' ? 'Барлық сұрақ «дұрыс па, бұрыс па» түрінде болсын.' : a.kind === 'mix' ? 'Таңдау сұрақтары мен «дұрыс па, бұрыс па» сұрақтарын араластыр.' : ''} ${a.kind === 'mc' ? '' : `«Дұрыс па, бұрыс па» сұрағы: text бір анық тұжырым, "kind":"tf", options дәл ["${TF[a.lang][0]}","${TF[a.lang][1]}"], correct 0 (дұрыс) не 1 (бұрыс), жартысына жуығы бұрыс болсын.`}
+Рұқсат етілген сұрақ түрлері (араластырып қолдан): ${a.kinds.map(k => ({ mc: 'mc: бір дұрыс жауап', tf: `tf: бір анық тұжырым, options дәл ["${TF[a.lang][0]}","${TF[a.lang][1]}"], correct 0 (дұрыс) не 1 (бұрыс)`, multi: 'multi: бірнеше дұрыс жауап, correct нөмірлер тізімі', type: 'type: жауабы бір сөз не сан, text ішінде ___ болуы мүмкін, answers қабылданатын жазылулар', order: 'order: options дұрыс ретімен', sort: 'sort: groups ішінде 2-3 топ, әрқайсысында 2-4 сөз' })[k]).join('; ')}.
 Таңдау сұрағында дәл бір дұрыс жауап және шындыққа ұқсас ${wrong === 2 ? 'екі' : 'үш'} қате жауап болсын. correct өрісі: дұрыс жауаптың нөмірі, санау 0-ден басталады, оны әр сұрақта өзгертіп отыр. ${explain} Формулаларды $ белгілерінің арасына LaTeX түрінде жаз, бөлшекті \\frac арқылы жаз, JSON ішінде кері қиғаш сызықты екі рет жаз. Жұптар: термин және қысқа анықтама немесе формула, қайталанбасын.${a.source ? '\nСұрақтар тек мына мәтінге сүйенсін:\n<<<\n' + a.source + '\n>>>' : ''}
 Тек JSON қайтар, түсіндірме жазба, дәл мына үлгімен:
-{"title":"","subject":"${a.subject}","grade":"${a.grade}","lang":"${a.lang}","questions":[{"text":"","options":[${Array(a.options).fill('""').join(',')}],"correct":0,"explanation":""}],"pairs":[{"left":"","right":""}]}`;
+{"title":"","subject":"${a.subject}","grade":"${a.grade}","lang":"${a.lang}","questions":[${a.kinds.map(k => ({ mc: `{"kind":"mc","text":"","options":[${Array(a.options).fill('""').join(',')}],"correct":0,"explanation":""}`, tf: `{"kind":"tf","text":"","options":["${TF[a.lang][0]}","${TF[a.lang][1]}"],"correct":0,"explanation":""}`, multi: '{"kind":"multi","text":"","options":["","","",""],"correct":[0,2],"explanation":""}', type: '{"kind":"type","text":"","answers":[""],"explanation":""}', order: '{"kind":"order","text":"","options":["","",""],"explanation":""}', sort: '{"kind":"sort","text":"","groups":[{"name":"","items":[""]}],"explanation":""}' })[k]).join(',')}],"pairs":[{"left":"","right":""}]}`;
 }

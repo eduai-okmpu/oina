@@ -2,8 +2,8 @@
 /* Деректер қоймасы. Сервер барлығын бір жауаппен береді (start), беттер осы жерден алады.
    Бетке қайта кіргенде сұраныс кетпейді. Бес минуттан ескірген дерек өзі жаңарады, ал бетті толық жаңартса, бәрі қайта алынады:
    қойма тек жадта тұрады. */
-const FRESH = 5 * 60000, PRIVATE_DATA = ['mine', 'saves', 'history', 'admin'];
-const db = { at: 0, rev: 0, list: null, mine: null, saves: null, history: null, admin: null, tests: new Map(), pasts: new Map() };
+const FRESH = 5 * 60000, PRIVATE_DATA = ['mine', 'saves', 'history', 'admin', 'forms'];
+const db = { at: 0, rev: 0, list: null, mine: null, saves: null, history: null, admin: null, forms: null, daily: null, today: '', tests: new Map(), pasts: new Map() };
 let loading = null, triedAt = 0, actedAt = Date.now();
 const isStale = () => Date.now() - db.at > FRESH;
 
@@ -14,7 +14,7 @@ function fill(r) {
     if (r.tests[id]) tests.set(id, { card, test: r.tests[id] });
     else if (had && had.card.updated === card.updated) tests.set(id, { card, test: had.test });
   }
-  db.tests = tests; db.list = r.list; db.at = Date.now();
+  db.tests = tests; db.list = r.list; db.at = Date.now(); db.daily = r.daily || []; if (db.today !== r.today) db.asked = false; db.today = r.today || '';
   for (const k of PRIVATE_DATA) db[k] = r[k] || null;
 }
 /** Аккаунт ауысқанда жеке деректер қалмауы керек */
@@ -29,7 +29,7 @@ function load() {
     triedAt = Date.now();
     const [page, id] = location.hash.slice(2).split('/');
     for (let k = 0; ; k++) {
-      const rev = db.rev, r = await api('start', ['test', 'play', 'edit', 'host'].includes(page) && id ? { test: id } : {}, true);
+      const rev = db.rev, r = await api('start', ['test', 'play', 'edit', 'host'].includes(page) && id && !/^D-/.test(id) ? { test: id } : {}, true);
       if (rev !== db.rev && k < 3) { if (db.at && !isStale()) return; continue; }
       if (r.expired && token) { expired(); r.user = null; }
       const had = user;

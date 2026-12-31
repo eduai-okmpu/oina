@@ -9,7 +9,7 @@ function server() {
   const ctx = {}, rows = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../apps-script/Code.gs'),'utf8'), ctx);
   return Object.assign(ctx, {
-    locked_: fn => fn(), reward_: () => ({}), names_: () => ({}), metas_: () => [],
+    locked_: fn => fn(), reward_: () => ({}), today_: () => '2026-12-31', names_: () => ({}), metas_: () => [],
     rows_: name => { assert.equal(name,'saves'); return rows; },
     sheet_: () => ({ getRange: row => ({ setValues: data => { rows[row-2]=data[0]; } }) }),
     append_: (name,row) => { assert.equal(name,'saves'); rows.push(row); }

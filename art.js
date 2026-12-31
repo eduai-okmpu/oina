@@ -31,6 +31,10 @@ const glyphs = {
  mute:'M4 9v6h4l5 4V5L8 9zM17 9.5l5 5m0-5-5 5',
  fire:'M12 3c1 4 5 5.5 5 10.500a5 5 0 0 1-10 0c0-2 1-3.500 2-4.500 0 1.500 .7 2.500 1.700 3C10.500 9 10.500 6 12 3z',
  signal:'M12 12h.01M8.5 15.5a5 5 0 0 1 0-7m7 0a5 5 0 0 1 0 7M5.5 18.5a9 9 0 0 1 0-13m13 0a9 9 0 0 1 0 13',
+ up:'M12 21V4m-7 7 7-7 7 7',minus:'M5 12h14',
+ cross:'M3 9h18v6H3zM9 3h6v18H9z',cards:'M8 3h12v14H8zM8 7H4v14h12v-4',
+ multi:'M3 5h7v7H3zM5 8.500l1.500 1.500L9 7M14 7h7M3 15h7v7H3zM5 18.500l1.500 1.500L9 17M14 18h7',type:'M3 6h18v12H3zM7 9.500v5M5.500 9.500h3M12 14.500h6',order:'M4 6h3M4 12h3M4 18h3M10 6h11M10 12h8M10 18h5',sort:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h18v5H3z',poll:'M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7z',media:'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M16 9h.01',tag:'M3 12V4h8l10 10-8 8zM7.500 8h.01',
+ team:'M8 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0-1-5.800M17 14a5 5 0 0 1 5 6',half:'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18',double:'M4 7l5 10M9 7 4 17M13 9.500c0-3.500 6-3.500 6 0 0 3-6 4-6 7.500h6',form:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',medal:'M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.500 10 5 3h5l2 4 2-4h5l-3.500 7',calendar:'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',copy:'M8 8h12v13H8zM16 8V3H4v13h4',undo:'M9 14 4 9l5-5M4 9h11a5.500 5.500 0 0 1 0 11h-4',dice:'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zM8.5 8.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0M15.5 8.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0M8.5 15.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0M15.5 15.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0',smile:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM8 14c2 3.500 6 3.500 8 0M9 9h.01M15 9h.01',speak:'M4 9v6h4l5 4V5L8 9z M17 8a6 6 0 0 1 0 8',flip:'M4 12a8 8 0 0 1 14-5l2 2m0-5v5h-5M20 12a8 8 0 0 1-14 5l-2-2m0 5v-5h5',
  server:'M4 4h16v6H4zM4 14h16v6H4zM7.500 7h.01M7.500 17h.01M11 7h6M11 17h6',
  plane:'M2.500 11.500 21.500 3 15 21l-4-7.500zM11 13.500 21.500 3',
  shield:'M12 2.5l8 3v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10v-6zM8.5 12l2.5 2.5 4.5-5',
@@ -44,7 +48,7 @@ function icon(key, size=20) {
     fill:key==='play'?'currentColor':'none'}, s('path',{d:glyphs[key]}));
 }
 function modeArt(key) {
-  if (['quiz','pairs','race'].includes(key)) {
+  if (['quiz','pairs','race','cross','cards','calendar','form'].includes(key)) {
     return h('img',{cls:'cutout',alt:'',draggable:'false',src:'assets/'+key+'.webp'});
   }
   const glyph=icon(key,30);
@@ -210,3 +214,8 @@ function fly(from, to, k, done) {
   const an = e.animate(Array.from({ length: 13 }, (_, i) => { const u = i / 12; return { transform: `translate(${x0 + (x1 - x0) * u}px,${y0 + (y1 - y0) * u - 4 * up * u * (1 - u)}px) rotate(${u * 540}deg)` }; }), { duration: 620, easing: 'linear' });
   an.onfinish = an.oncancel = () => { e.remove(); done(x1 - b.left); };
 }
+
+/** Ай аттары өзімізде: көп құрылғыда қазақша күнтізбе жоқ, браузер «M12» деп шығарады */
+const KK_MONTHS = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'];
+const pad2 = n => String(n).padStart(2, '0');
+const stampText = v => { const d = new Date(v); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };

@@ -1,5 +1,5 @@
 /* ЖИ баптаулары */
-.ways{align-items:start;grid-template-rows:auto 1fr}
+.ways{align-items:start;grid-template-rows:auto auto 1fr}.way.ai{grid-row:span 3}.way>.cutout{width:92px;height:92px;object-fit:contain;margin:-8px 0 -6px -6px;transform:rotate(-6deg)}
 .way-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.way-top img{width:104px;margin:-6px 0 -10px;transform:rotate(5deg)}
 .way-top p{margin-top:10px}
 .topic{font-size:20px;font-weight:560;resize:vertical;min-height:74px}
@@ -18,7 +18,6 @@
 .fold summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600;list-style:none;min-height:32px}
 .fold summary::-webkit-details-marker{display:none}.fold summary::after{content:"";margin-left:auto;width:9px;height:9px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
 .fold[open] summary::after{transform:rotate(-135deg)}.fold summary .icon{color:var(--blue)}
-.flip-row{display:flex;align-items:center;gap:14px;cursor:pointer;font-weight:560}.flip-row small{display:block;font-weight:450;font-size:14px;color:var(--soft);margin-top:2px}
 .aimore{display:grid;gap:18px;margin-top:22px;justify-items:start}.aimore>label{width:100%}
 
 /* Күмәнді сұрақ */
@@ -91,3 +90,5 @@
 @media(max-width:900px){.forge{grid-template-columns:1fr}.forge-side{max-height:178px;padding:16px 18px;margin:0 clamp(12px,3vw,40px) 4px}.forge-out{padding-top:16px}.three{grid-template-columns:1fr 1fr}.three label:first-child{grid-column:1/-1}}
 @media(max-width:560px){.forge{border-radius:20px}.forge-road{min-height:136px;gap:2px}.forge-road::before{bottom:64px}.forge-pic{width:54px;height:60px}.robot .forge-pic,.owl .forge-pic{width:78px;height:88px}.forge-stop small{font-size:12px}.server .forge-pic>.icon{padding:10px;width:27px}.forge-say{min-height:104px}.forge-slips{grid-template-columns:1fr}.way-top img{width:78px}.doubt{flex-wrap:wrap}.doubt span{flex:1 1 200px}.picks-row span{padding:8px 13px}}
 @media(prefers-reduced-motion:reduce){.forge *,.forge{animation:none!important;transition:none!important}}
+
+@media(max-width:900px){.way.ai{grid-row:auto}}

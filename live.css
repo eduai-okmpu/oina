@@ -150,3 +150,35 @@
 @media(max-width:760px){.past-row{grid-template-columns:auto minmax(0,1fr);padding:14px;gap:12px}.past-act{grid-column:1/-1;justify-items:stretch}.past-act .btn{flex:1}.past-dial{width:54px;height:54px}.past-dial b{font-size:13px}.lv-me .badge{padding:6px 9px}.lv-me{gap:7px}}
 
 .lv-gain::before{content:"+"}
+
+/* Командалар */
+.team-tag{background:var(--team);color:var(--team-ink);border-radius:9px;padding:5px 10px;font-size:14px;font-weight:680;white-space:nowrap}
+.lv-guest.teamed{background:var(--team);border-color:var(--team-ink)}.lv-row.teamed{border-left:7px solid var(--team-ink)}.lv-row.teamed .lv-place{color:var(--team-ink)}
+.team-pick{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.team-pick button{min-width:112px;min-height:54px;border:2px solid transparent;border-radius:15px;background:var(--team);color:var(--team-ink);font:inherit;font-weight:690;cursor:pointer}.team-pick [aria-pressed=true]{border-color:var(--team-ink);box-shadow:0 0 0 2px #fff inset}
+.team-board{list-style:none;margin:0 auto;padding:0;display:grid;gap:10px;width:100%;max-width:640px;text-align:left}
+.team-board li{display:flex;align-items:center;gap:14px;background:#fffefa;border-radius:16px;padding:10px 18px 10px 14px}.team-board li>b{font:italic 600 26px/1 Lora,serif;color:var(--team-ink);min-width:1.1em;text-align:center}.team-board li>div{flex:1;min-width:0}
+.team-board strong{font-size:19px;color:var(--team-ink)}.team-board strong small{margin-left:8px;color:var(--blue)}.team-board small{margin-left:8px;color:var(--soft)}.team-board i{display:block;height:14px;margin-top:6px;border-radius:7px;background:var(--team-ink);width:100%;transform-origin:left;transform:scaleX(var(--w));animation:lvFill .8s ease-out}.team-board li>span{font-size:22px;font-weight:720;font-variant-numeric:tabular-nums}.team-board .mine{box-shadow:0 0 0 2px var(--team-ink)}
+.lv-panel.two{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);justify-items:stretch;align-items:start;gap:34px}.lv-panel.two h1{margin-bottom:16px;font-size:clamp(24px,2.6vw,38px)}.later{animation:lvFade .5s 4.3s backwards}
+/* Реакциялар */
+.react-art{width:34px;height:34px;display:block}
+.lv-reacts{display:flex;justify-content:center;gap:6px;padding:4px 0}.lv-reacts button{width:52px;height:52px;display:grid;place-items:center;border:1px solid var(--edge);border-radius:16px;background:#fff;cursor:pointer;touch-action:manipulation}
+.fly{position:fixed;bottom:-70px;z-index:20;display:grid;justify-items:center;gap:3px;pointer-events:none;animation:lvFly 3.4s ease-out forwards}.fly .react-art{width:58px;height:58px}.fly small{background:#fffefa;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:620;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes lvFly{0%{transform:none;opacity:0}10%{opacity:1}45%{transform:translateY(-38vh) translateX(22px) rotate(var(--tilt))}75%{opacity:1}100%{transform:translateY(-74vh) translateX(-14px) rotate(calc(var(--tilt)*-1));opacity:0}}
+/* Күшейткіштер */
+.lv-boosts{display:flex;justify-content:center;gap:10px}.lv-boosts button{display:flex;align-items:center;gap:8px;min-height:46px;padding:7px 15px;border:1.5px solid #2a2434;border-radius:14px;background:#ffe490;font:inherit;font-weight:660;font-size:15px;cursor:pointer}.lv-boosts button b{min-width:22px;border-radius:7px;background:#2a2434;color:#fff;font-size:13px;text-align:center;padding:1px 5px}.lv-boosts button:disabled{opacity:.45;cursor:default}.lv-boosts button.used{opacity:1;background:#c6ecd8}
+.seat .ans.cut{opacity:.22;text-decoration:line-through}
+/* Сұрақ түрлері эфирде */
+.lv-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-bottom:16px}.live .chip{cursor:default;touch-action:auto;font-size:clamp(17px,1.9vw,27px);padding:12px 22px}.live div.chip{animation:lvIn .4s calc(var(--i,0)*80ms) var(--bounce) backwards}.phone .chip{font-size:16px;padding:9px 14px;cursor:grab;touch-action:none}
+.lv-phones{display:grid;justify-items:center;gap:12px;font-size:22px;font-weight:620;color:var(--soft);padding:24px}.lv-phones .icon{color:var(--blue)}
+.lv-typed{display:grid;justify-items:center;gap:20px;text-align:center}.lv-right{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.lv-right strong{background:#dcf5e8;color:#126044;border:2px solid #126044;border-radius:18px;padding:14px 30px;font-size:clamp(24px,3vw,44px)}.lv-typed .chip b{margin-left:8px;color:var(--blue)}
+.field-send{display:flex;justify-content:center;margin-top:16px}.seat .field{margin-top:0}.seat .cr-lists{display:none}.seat .cr{grid-template-columns:1fr}
+.lv-panel.half{background:#ffe9b0}.lv-solution{font-size:17px;max-width:36em}.lv-solution ol{display:grid;gap:3px;text-align:left}
+.live .ask.with-media{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}.lv-read.has-media{grid-template-columns:minmax(0,1fr)}.lv-read .q-video{width:min(980px,86vw);max-height:62vh}.lv-read .q-pic{max-height:44vh}.lv-read.has-media .q-text{font-size:clamp(22px,2.8vw,42px)}
+.phone .q-pic{max-height:26vh;margin-bottom:10px}
+.lv-options{display:grid;gap:18px}.lv-options .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px}.lv-flags{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px 26px}.lv-set .lv-flags{grid-template-columns:1fr}.flip-row[hidden]{display:none}
+.lv-namer{display:flex;gap:9px;align-items:center}.lv-namer input{flex:1;min-width:0}.phone .form{max-width:760px}
+.lv-set{max-height:92vh;overflow:auto}
+@media(max-width:800px){.lv-panel.two{grid-template-columns:1fr}.live .ask.with-media{grid-template-columns:1fr}}
+@media(max-width:430px){.lv-reacts button{width:46px;height:46px}.react-art{width:28px;height:28px}.lv-boosts button{padding:7px 11px;font-size:14px}.team-tag{padding:4px 7px;font-size:12px}.lv-me .face{display:none}}
+@media(min-width:900px){.final.with-teams{grid-template-columns:minmax(280px,.8fr) minmax(0,1.2fr);align-items:center;column-gap:40px}.final.with-teams h1{grid-column:1/-1}.final.with-teams .lv-podium{align-self:end}.final.with-teams>div .team-board{margin:0}}
+@media(max-width:620px){.lk-foot{min-height:0}}

@@ -13,3 +13,7 @@ Design a square 3-by-3 contact sheet of exactly NINE isolated editorial paper cu
 ## Аватарлар мен басқару панелі
 
 `avatars/` қалтасындағы 45 сурет Canva генераторымен бес 3×3 парақ түрінде жасалып, жасыл фоннан қиылды. `people.webp` сол мүсіндерден құрастырылды, `robot.webp` солардың бірі. `coin.webp`, `joystick.webp` және `books.webp` Blender ішінде модельденіп, растрмен өңделді.
+
+## Жаңа ойындардың суреттері
+
+`cross.webp`, `cards.webp`, `calendar.webp` және `form.webp` Blender ішінде модельденіп, сол растрмен өңделді.
