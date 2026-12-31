@@ -10,7 +10,11 @@ const doneSet = g => new Set(g.fixed ? g.fixed.split(',').map(Number) : []);
 const pastDate = x => { const d = new Date(x); return isNaN(d) ? '' : day(x) + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 /** Ойынның сұрақтарын жауаптармен біріктіреді. bad: әлі түзетілмеген қате */
 async function pastGame(id) {
-  const r = await api('historyGet', { game: id }), test = r.test || (sample(r.game.snap) || {}).test;
+  // Ойын да, сұрақтары да қолда болса, серверге бармаймыз
+  let game = (await have('history') || []).find(g => g.game === id), test = game && (sample(game.snap)?.test || db.pasts.get(game.snap));
+  if (game && !test) { const [k, v] = game.snap.split('@'), had = db.tests.get(k); if (had && had.card.updated === v) test = had.test; }
+  if (!test) { const r = await api('historyGet', { game: id }); game = r.game; test = r.test || sample(r.game.snap)?.test; if (r.test) db.pasts.set(game.snap, test); }
+  const r = { game };
   if (!test) throw fail('no_history');
   const done = doneSet(r.game);
   const items = readAnswers(r.game.answers).filter(([q]) => test.questions[q]).map(([q, a]) => { const x = test.questions[q], ok = a === x.correct; return { q, a, x, ok, fixed: !ok && done.has(q) }; });
@@ -21,8 +25,8 @@ async function historyPage(show, id, act) {
   document.title = t('history') + ' | Ойна';
   if (id && act === 'fix') return fixPage(show, id);
   if (id) return pastPage(show, id);
-  const { games } = await api('history');
-  await show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('history')), pastTabs('history')),
+  await have('history');
+  const draw = () => { const games = db.history || []; return show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('history')), pastTabs('history')),
     games.length ? games.map(g => {
       const wrong = g.total - g.right, left = Math.max(0, wrong - doneSet(g).size), part = g.total ? g.right / g.total : 0;
       return h('article', { cls: 'past-row' },
@@ -31,7 +35,9 @@ async function historyPage(show, id, act) {
           h('p', { cls: 'hint' }, [t('hsRight', g.right, g.total), t('points', g.score), g.mode === 'live' && t('hsPlace', g.players, g.place)].filter(Boolean).join(' · '))),
         h('div', { cls: 'past-act' }, h('span', { cls: left ? 'err' : 'ok-text' }, left ? t('hsLeft', left) : t(wrong ? 'hsDone' : 'hsClean')),
           h('div', { cls: 'row' }, left > 0 && link(t('hsFix'), `history/${g.game}/fix`, 'sm'), link(t('hsOpen'), 'history/' + g.game, 'line sm'))));
-    }) : h('div', { cls: 'empty' }, icon('history', 36), h('p', {}, t('hsEmpty')), link(t('toCatalog'), 'catalog'))));
+    }) : h('div', { cls: 'empty' }, icon('history', 36), h('p', {}, t('hsEmpty')), link(t('toCatalog'), 'catalog')))); };
+  show.refresh = draw;
+  await draw();
 }
 
 async function pastPage(show, id) {
@@ -64,7 +70,7 @@ async function fixPage(show, id) {
   document.addEventListener('keydown', e => { if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) st.keys?.(e); }, { signal: life.signal });
   stopGame = () => { life.abort(); cancelAnimationFrame(st.raf); save().catch(() => {}); };
   let sent = 0;
-  const save = async () => { if (done.length > sent) { sent = done.length; await api('historyFix', { game: id, fixed: [...done] }); } };
+  const save = async () => { if (done.length > sent) { sent = done.length; const { fixed } = await api('historyFix', { game: id, fixed: [...done] }); change(() => { const x = db.history?.find(y => y.game === id); if (x) x.fixed = fixed; }); } };
   const top = () => h('header', { cls: 'play-top' }, h('div', { cls: 'game-brand' }, h('img', { src: 'assets/logo.svg', alt: '' }), 'Ойна'), h('span', { cls: 'play-name' }, rich(g.title)), soundButton('oina_sound'), btn([icon('quit', 18), t('quit')], () => go('history/' + id), 'line sm leave'));
   async function next() {
     if (!queue.length) return finish();

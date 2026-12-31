@@ -635,7 +635,7 @@ class Seat {
   board(S, P) { if (!P.place) return this.early(P); return h('section', { cls: 'lv-panel print' }, h('h1', {}, t('lvPlace', P.place)), h('p', {}, t('lvOf', P.of)), h('ol', { cls: 'lv-table' }, S.top.map((r, k) => rankRow(r, k + 1, r[4] ? '+' + r[4] : '', r[0] === P.no)))); }
   coin(P) {
     const c = P.coin; if (!c) return null;
-    if (c.got) { if (user && this.paid !== c.sum) { this.paid = c.sum; keepUser({ coins: c.sum }); } return h('div', { cls: 'won' }, coin(), h('strong', {}, t('lvCoin', c.got)), h('span', {}, t('balance', c.sum))); }
+    if (c.got) { if (user && this.paid !== c.sum) { this.paid = c.sum; change(() => keepUser({ coins: c.sum })); } return h('div', { cls: 'won' }, coin(), h('strong', {}, t('lvCoin', c.got)), h('span', {}, t('balance', c.sum))); }
     return h('p', { cls: 'hint' }, t('lvCoin_' + (['wait', 'few', 'login', 'host', 'full', 'short', 'err'].includes(c.why) ? c.why : 'none')));
   }
   final(S, P) {
@@ -646,7 +646,7 @@ class Seat {
       return h('section', { cls: 'lv-panel print' }, h('h1', {}, t('lvDrum')), loader());
     }
     if (!P.place) return [this.early(P), fullTable(S, P.no)];
-    const panel = h('section', { cls: 'lv-panel print final' }, h('p', {}, t('lvFinal')), liveFace(P.ava, P.name, 'huge'), h('h1', {}, t('lvPlace', P.place)), h('p', {}, t('lvScore', P.score) + ' · ' + t('lvRight', P.right, S.n)), this.coin(P), P.hist && link([icon('history', 18), t('fixMist')], 'history/' + P.hist, 'line'));
+    const panel = h('section', { cls: 'lv-panel print final' }, h('p', {}, t('lvFinal')), liveFace(P.ava, P.name, 'huge'), h('h1', {}, t('lvPlace', P.place)), h('p', {}, t('lvScore', P.score) + ' · ' + t('lvRight', P.right, S.n)), this.coin(P), P.hist && (this.kept ||= (staleAll(), 1)) && link([icon('history', 18), t('fixMist')], 'history/' + P.hist, 'line'));
     if (!this.cheer) { this.cheer = true; sfx('fanfare'); if (P.place <= 3) queueMicrotask(() => popPaper(panel, true)); }
     return [panel, fullTable(S, P.no)];
   }

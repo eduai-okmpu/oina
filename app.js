@@ -76,7 +76,9 @@ async function passKey(login, password) {
   return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 function signIn(r, keep) {
+  if (user?.id !== r.user.id) forgetPrivate();
   token = r.token; user = r.user;
+  if (r.all) change(() => fill(r.all)); else if (!db.mine) staleAll();
   store.set('oina_token', token, keep); store.set('oina_user', JSON.stringify(user), keep);
 }
 /** Сервер жіберген соңғы мәліметті сақтау */
@@ -86,7 +88,7 @@ function keepUser(u) {
   let keep = false; try { keep = !!localStorage.getItem('oina_token'); } catch {}
   store.set('oina_user', JSON.stringify(user), keep);
 }
-function signOut() { token = null; user = null; draft = null; store.del('oina_token'); store.del('oina_user'); drawTop(); }
+function signOut() { forgetPrivate(); token = null; user = null; draft = null; store.del('oina_token'); store.del('oina_user'); drawTop(); }
 const go = p => { if (location.hash === '#/' + p) route(); else location.hash = '#/' + p; };
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const btn = (label, on, cls = '') => h('button', { cls: 'btn ' + cls, type: 'button', onclick: on }, label);
@@ -128,7 +130,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape') document.querySelector('#top .burger[aria-expanded="true"]')?.click();
 });
-const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: newPage, edit: editPage, test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage, live: (...a) => withLive(() => livePage(...a)), host: (...a) => withLive(() => hostPage(...a)), history: (...a) => withHistory(() => historyPage(...a)) };
+const PAGES = { '': show=>home(show), catalog: show=>home(show,'catalog'), stars: show=>home(show,'stars'), my, saves: savesPage, login: loginPage, register: registerPage, recover: recoverPage, account, new: (...a) => withAi(() => newPage(...a)), edit: (...a) => withAi(() => editPage(...a)), test: testPage, play: playPage, admin: adminPage, avatars: avatarsPage, live: (...a) => withLive(() => livePage(...a)), host: (...a) => withLive(() => hostPage(...a)), history: (...a) => withHistory(() => historyPage(...a)) };
 const PRIVATE = ['my', 'saves', 'account', 'new', 'edit', 'admin', 'avatars', 'history'];
 /** Эфир коды тек керек кезде жүктеледі, сондықтан басқа беттерге салмақ қоспайды */
 const ready = {};
@@ -142,6 +144,7 @@ async function withLive(run) {
   return run();
 }
 async function withHistory(run) { await Promise.all([need('live.css'), need('history.js'), need('sound.js').catch(() => {})]); return run(); }
+async function withAi(run) { await Promise.all([need('ai.css'), need('ai.js')]); return run(); }
 /** Дыбыс файлы жүктелмесе де, ойын жүре береді */
 const sfx = name => window.Sound?.play(name);
 function soundButton(key) {
@@ -154,6 +157,18 @@ function joinBand() {
   const i = h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 9, placeholder: '000 000', 'aria-label': t('liveCode') });
   return h('form', { cls: 'join print', onsubmit: e => { e.preventDefault(); const v = i.value.replace(/\D/g, ''); go('live' + (v ? '/' + v : '')); } },
     icon('signal', 30), h('div', {}, h('h2', {}, t('liveT')), h('p', {}, t('liveP'))), i, h('button', { cls: 'btn' }, t('liveJoin')));
+}
+let current = null;    // ашық бет: дерек жаңарса, өзін қайта салады
+/** Жаңа дерек келді. Терезе ашық тұрса немесе адам жазып отырса, бетті қозғамаймыз */
+function redraw(had) {
+  const p = location.hash.slice(2).split('/')[0];
+  if (had && user && (had.ai !== user.ai || had.admin !== user.admin) && ['new', 'admin'].includes(p)) return route();
+  if (!document.querySelector('dialog[open]')) current?.refresh?.();
+}
+/** Мерзімі біткен кіру ашық беттерді (соның ішінде эфирді) жаппайды */
+function expired() {
+  signOut();
+  if (PRIVATE.includes(location.hash.slice(2).split('/')[0])) { afterLogin = location.hash.slice(2); setTimeout(() => go('login')); }
 }
 let onUser = null;     // эфирдегі ойыншы аккаунт жаңарғанын осыдан біледі
 let afterLogin = '';
@@ -181,6 +196,7 @@ async function route() {
     if (shown !== key && shown !== null && document.startViewTransition && !calm() && !document.hidden) { const v = document.startViewTransition(put); v.finished.catch(() => {}); v.ready.catch(() => {}); v.updateCallbackDone.catch(() => {}); return v.updateCallbackDone.then(() => true); }
     put(); return true;
   };
+  current = show;
   document.title = 'Ойна';
   try { await PAGES[p](show, ...rest); } catch (e) {
     if (!e.code) console.error(e);
@@ -194,8 +210,15 @@ addEventListener('beforeunload', e => { if (draft && draft.dirty) e.preventDefau
 
 /* ---------- дайын ойындар ---------- */
 const sample = id => SAMPLES.find(z => z.card.id === id);
-const getTest = async id => sample(id) ? structuredClone(sample(id)) : api('getTest', { id });
-const getSaves = async () => (await api('saves')).saves.map(z => ({ ...z, card: z.card || (sample(z.test) || {}).card })).filter(z => z.card);
+/** Көшірмесін береді: ойын мен редактор тестті өзгертсе де, қоймадағы тест бүтін қалады */
+async function getTest(id) {
+  if (sample(id)) return structuredClone(sample(id));
+  if (!db.at) await load(); else if (isStale()) refresh();
+  if (!db.tests.has(id)) { const { card, test } = await api('getTest', { id }); db.tests.set(id, { card, test }); }
+  return structuredClone(db.tests.get(id));
+}
+const withCards = saves => (saves || []).map(z => ({ ...z, card: z.card || (sample(z.test) || {}).card })).filter(z => z.card);
+const getSaves = async () => withCards(await have('saves'));
 
 /* ---------- каталог ---------- */
 const size = c => c.questions ? t('nQ', c.questions) : t('nP', c.pairs || 0);
@@ -351,7 +374,7 @@ async function home(show,page='home') {
   find.value=state.q;gr.value=state.grade;subj.value=state.subject;
   const count=h('span',{cls:'counter','aria-live':'polite'}), out=h('div'), note=h('p',{cls:'hint loading',role:'status'},t('loadingMore'));
   const own=[1,4,2,6,3,5,7].map(i=>sample('S-'+i).card);
-  let tests=own;
+  let tests=[...(db.list||[]),...own];
   const draw=()=>{
     Object.assign(state,{q:find.value,subject:subj.value,grade:gr.value});
     const w=find.value.trim().toLowerCase();
@@ -364,11 +387,14 @@ async function home(show,page='home') {
       h('div',{cls:'empty'},icon(noFav?'bookmark':'search',36),h('p',{},t(noFav?'emptyStars':'notFoundList')),
         noFav?link(t('toCatalog'),'catalog'):btn(t('reset'),()=>{find.value=gr.value=subj.value='';draw();})));
   };
-  const load=async()=>{
+  const use=()=>{tests=[...(db.list||[]),...own];note.replaceChildren();draw();};
+  show.refresh=use;
+  const fetchList=async()=>{
     note.replaceChildren(t('loadingMore'));
-    try {tests=[...(await api('list')).tests,...own];note.replaceChildren();draw();}
-    catch(e){note.replaceChildren(t('offline'),' ',h('button',{type:'button',cls:'linkish',onclick:load},t('retry')));}
+    try {await have('list');use();}
+    catch(e){note.replaceChildren(t('offline'),' ',h('button',{type:'button',cls:'linkish',onclick:fetchList},t('retry')));}
   };
+  if(db.list){note.replaceChildren();if(isStale())refresh();}
   find.oninput=gr.onchange=subj.onchange=draw;
   draw();
   await show(h('div',{cls:'wrap '+(main?'home':'page')},main && [banner(),
@@ -378,7 +404,7 @@ async function home(show,page='home') {
       h(main?'h2':'h1',{},t(favorites?'stars':'catalogT'),count),
       h('div',{cls:'filters'},h('div',{cls:'search'},icon('search',20),find),subj,gr,displaySwitch(out))),
       favorites&&h('p',{cls:'hint local'},t('local')),out,note)));
-  load();
+  if(!db.list)fetchList();
 }
 
 /* ---------- вход и регистрация ---------- */
@@ -446,34 +472,37 @@ function delBtn(run) {
 const pubTag = c => c.public === 'yes' ? h('span', { cls: 'tag on' }, t('isPub')) : c.public === 'hidden' ? h('span', { cls: 'tag off' }, t('isHid')) : h('span', { cls: 'tag' }, t('isPriv'));
 function pubBtn(c, done) {
   const b = btn(t(c.public === 'yes' ? 'unpub' : 'publish'), () => busy(b, async () => {
-    c.public = (await api('setPublic', { id: c.id, public: c.public !== 'yes' })).public;
+    const now = (await api('setPublic', { id: c.id, public: c.public !== 'yes' })).public;
+    c = { ...c, public: now }; putTest(c);
     toast(t(c.public === 'yes' ? 'published' : 'unpublished')); done();
   }), 'line sm');
   return c.public === 'hidden' ? null : b;
 }
 async function my(show) {
-  const { tests } = await api('myTests');
-  const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('mine')), link([icon('plus'),t('create')], 'new')),
+  await have('mine');
+  const draw = () => { const tests = db.mine || []; return show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('mine')), link([icon('plus'),t('create')], 'new')),
     tests.length ? h('div', { cls: 'grid' }, tests.map(c => cardEl(c, h('div', { cls: 'tools' }, h('div', { cls: 'full' }, pubTag(c)),
       link(t('edit'), 'edit/' + c.id, 'sm'), pubBtn(c, draw), delBtn(async () => {
-        await api('deleteTest', { id: c.id }); tests.splice(tests.indexOf(c), 1); toast(t('deleted')); draw();
+        await api('deleteTest', { id: c.id }); dropTest(c.id); toast(t('deleted')); draw();
       })))))
-      : h('div', { cls: 'empty' }, h('p', {}, t('noMine')), link([icon('plus'),t('create')], 'new'))));
-  draw();
+      : h('div', { cls: 'empty' }, h('p', {}, t('noMine')), link([icon('plus'),t('create')], 'new')))); };
+  show.refresh = draw;
+  await draw();
 }
 
 /* ---------- сохранения ---------- */
 const pastTabs = on => h('div', { cls: 'switch words past', role: 'navigation', 'aria-label': t('saves') }, [['saves', 'saves'], ['history', 'history']].map(([to, k]) => h('a', { href: '#/' + to, 'aria-current': on === to ? 'page' : null }, t(k))));
 async function savesPage(show) {
-  const saves = await getSaves();
-  const draw = () => show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves')), pastTabs('saves')),
+  await have('saves');
+  const draw = () => { const saves = withCards(db.saves); return show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('saves')), pastTabs('saves')),
     saves.length ? saves.map(x => h('div', { cls: 'sv' }, h('div', { cls: 'plank' }, cover(x.card.subject, x.card.id)),
       h('div', {}, h('h3', {}, rich(x.card.title)), h('p', {}, t(x.mode) + ' ', x.state && h('span', { cls: 'tag on' }, t('unfinished'))),
         x.invalid && h('p',{cls:'err'},t('invalidSave')), x.games > 0 && h('p', { cls: 'hint' }, (x.mode === 'race' ? '' : t('best', x.best) + '. ' + t('last', x.last) + '. ') + t('games', x.games))),
       h('div', { cls: 'row' }, x.state ? link(t('cont'), `play/${x.card.id}/${x.mode}/go`, 'sm') : link(t('again'), 'test/' + x.card.id, 'line sm'),
-        delBtn(async () => { await api('deleteSave', { test: x.card.id, mode: x.mode }); saves.splice(saves.indexOf(x), 1); toast(t('deleted')); draw(); }))))
-      : h('div', { cls: 'empty' }, h('p', {}, t('noSaves')), link(t('toCatalog'), 'catalog'))));
-  draw();
+        delBtn(async () => { await api('deleteSave', { test: x.card.id, mode: x.mode }); dropSaved(x.card.id, x.mode); toast(t('deleted')); draw(); }))))
+      : h('div', { cls: 'empty' }, h('p', {}, t('noSaves')), link(t('toCatalog'), 'catalog')))); };
+  show.refresh = draw;
+  await draw();
 }
 
 /* ---------- страница игры ---------- */
@@ -516,59 +545,7 @@ const optionMark = (q, k) => isTf(q) ? icon(k ? 'close' : 'tick', 22) : LETTERS[
 const blankTf = lang => ({ kind: 'tf', text: '', options: [...TF[lang] || TF.kk], correct: 0, explanation: '' });
 const blankQ = () => ({ text: '', options: ['', '', '', ''], correct: 0, explanation: '' });
 const blank = () => ({ title: '', description: '', subject: 'physics', grade: '', lang: 'kk', questions: [blankQ()], pairs: [] });
-/** ЖИ бір сұраныста 10 сұраққа дейін жазады, көбірек керек болса бірнеше рет сұраймыз */
-async function generate(a, step) {
-  let all = null;
-  while (!all || all.questions.length < a.count) {
-    const had = all ? all.questions.length : 0;
-    step(had);
-    let r;
-    try { r = (await api('generate', { ...a, count: Math.min(10, a.count - had), avoid: all ? all.questions.map(q => q.text) : a.avoid || [] })).test; }
-    catch (e) { if (all) { toast(errText(e)); break; } throw e; }
-    if (!all) all = r;
-    else {
-      const seen = new Set(all.questions.map(q => q.text)), more = r.questions.filter(q => !seen.has(q.text));
-      if (!more.length) break;
-      all.questions.push(...more);
-    }
-  }
-  all.questions = all.questions.slice(0, a.count);
-  return all;
-}
 function openDraft(test) { draft = { id: '', test: Object.assign(blank(), test), public: false, dirty: true }; go('edit'); }
-
-function newPage(show) {
-  const file = h('input', { type: 'file', accept: '.json,.csv,.xlsx', hidden: true, onchange: async () => {
-    const f = file.files[0]; file.value = '';
-    if (f) try { openDraft(await readTest(f)); } catch (e) { console.warn(e); toast(errText(e.code ? e : fail('bad_test'))); }
-  } });
-  const [tp, ti] = field(t('topic'), { maxlength: 300 });
-  const sj = subjectSelect('physics'), gr = gradeSelect('', 'anyGr');
-  const ln = h('select', {}, [['kk', 'Қазақша'], ['en', 'English']].map(([v, l]) => h('option', { value: v }, l)));
-  const cn = h('select', {}, [5, 10, 15, 20, 30].map(x => h('option', { value: String(x), selected: x === 10 }, String(x))));
-  const kd = h('select', {}, ['mc', 'tf', 'mix'].map(k => h('option', { value: k }, t('kind_' + k))));
-  const ask = () => ({ kind: kd.value, topic: ti.value.trim(), subject: sj.value, grade: gr.value, lang: ln.value, count: Number(cn.value) });
-  const need = () => { if (ti.value.trim().length < 3) { toast(t('e_no_topic')); ti.focus(); return false; } return true; };
-  const answer = h('textarea', {}), row = h('div', { cls: 'pits', hidden: true });
-  const progress = (n, all) => { row.hidden = false; if (row.children.length !== all) row.replaceChildren(...Array.from({ length: all }, () => h('i', { cls: 'pit' }))); [...row.children].forEach((e, i) => { e.className = 'pit' + (i < n ? ' full' : i < n + 10 ? ' hop' : ''); e.style.cssText = `--c:${BALLS[i % 4]};--k:${DARK[i % 4]};--i:${i % 10}`; }); };
-  const gen = btn(t('generate'), () => need() && busy(gen, async () => { const at = view, z = await generate(ask(), n => { gen.textContent = t('genStep', n, cn.value); progress(n, Number(cn.value)); }); if (at === view) openDraft(z); else { draft = { id: '', test: Object.assign(blank(), z), public: false, dirty: true }; toast(t('genReady')); } }, t('genStep', 0, cn.value)).then(() => { row.hidden = true; }));
-  show(h('div', { cls: 'wrap page' }, h('div', { cls: 'head' }, h('h1', {}, t('newT'))), h('div', { cls: 'ways' },
-    h('section', { cls: 'way ai' }, modeArt('spark'), h('h2', {}, t('byAi')), h('p', {}, t(user.ai ? 'byAiP' : 'aiOff')), tp,
-      h('div', { cls: 'two' }, h('label', {}, t('subject'), sj), h('label', {}, t('grade'), gr), h('label', {}, t('testLang'), ln), h('label', {}, t('count'), cn), h('label', {}, t('kind'), kd)),
-      user.ai ? [row, gen] : [btn(t('copyPrompt'), () => need() && copy(prompt_(ask())), 'line'), h('label', {}, t('pasteAns'), answer),
-        btn(t('openAns'), () => { try { openDraft(fromJson(answer.value)); } catch (e) { toast(t('e_bad_test')); } })]),
-    h('section', { cls: 'way file' }, modeArt('file'), h('h2', {}, t('fromFile')), h('p', {}, t('fromFileP')), file, h('button', { type: 'button', cls: 'linkish', style: 'text-align:left', onclick: () =>
-      saveFile('oina-ulgi.csv', '\ufeff' + ('Сұрақ;Дұрыс жауап;Қате 1;Қате 2;Қате 3;Қате 4;Түсіндірме\r\nКүш қандай бірлікпен өлшенеді?;Ньютон;Джоуль;Ватт;Паскаль;;Бірлік Исаак Ньютонның құрметіне аталған\r\nДыбыс вакуумда тарайды;Бұрыс;;;;;Дыбысқа орта керек'), 'text/csv') }, t('template')),
-      btn(t('choose'), () => file.click())),
-    h('section', { cls: 'way hand' }, modeArt('pen'), h('h2', {}, t('byHand')), h('p', {}, t('byHandP')), btn(t('openForm'), () => { if (!draft || draft.id || !draft.dirty) draft = { id: '', test: blank(), public: false }; go('edit'); })))));
-}
-function prompt_(a) {
-  return `Мектеп тестін құрастыр. Тақырып: ${a.topic}. Пән: ${t('s_' + a.subject)}. Сынып: ${a.grade || 'кез келген'}. Тест тілі: ${{ kk: 'қазақ тілі', en: 'ағылшын тілі' }[a.lang]}. Сұрақ саны: ${a.count}. Жұп саны: ${Math.min(12, a.count)}.
-${a.kind === 'tf' ? 'Барлық сұрақ «дұрыс па, бұрыс па» түрінде болсын.' : a.kind === 'mix' ? 'Таңдау сұрақтары мен «дұрыс па, бұрыс па» сұрақтарын араластыр.' : ''} ${a.kind === 'mc' ? '' : `«Дұрыс па, бұрыс па» сұрағы: text бір анық тұжырым, "kind":"tf", options дәл ["${TF[a.lang][0]}","${TF[a.lang][1]}"], correct 0 (дұрыс) не 1 (бұрыс), жартысына жуығы бұрыс болсын.`}
-Таңдау сұрағында дәл бір дұрыс жауап және шындыққа ұқсас үш қате жауап болсын. correct өрісі: дұрыс жауаптың нөмірі, санау 0-ден басталады, оны әр сұрақта өзгертіп отыр. Формулаларды $ белгілерінің арасына LaTeX түрінде жаз, бөлшекті \\frac арқылы жаз, JSON ішінде кері қиғаш сызықты екі рет жаз. Жұптар: термин және қысқа анықтама немесе формула, қайталанбасын.
-Тек JSON қайтар, түсіндірме жазба, дәл мына үлгімен:
-{"title":"","subject":"${a.subject}","grade":"${a.grade}","lang":"${a.lang}","questions":[{"text":"","options":["","","",""],"correct":0,"explanation":""}],"pairs":[{"left":"","right":""}]}`;
-}
 
 /* ---------- чтение файлов ---------- */
 function fromJson(text) {
@@ -702,7 +679,9 @@ async function editPage(show, id) {
       if (any) prev.replaceChildren(h('p', {}, rich(q.text)), ...q.options.filter(Boolean).map(o => h('p', {}, rich(o))), q.explanation ? h('p', { cls: 'hint' }, rich(q.explanation)) : '');
     };
     const area = (k, ph) => h('label', {}, ph, bind(q, k, h('textarea', { oninput: () => look(), maxlength: 1000 })));
-    const el = h('section', { cls: 'panel q' }, h('div', { cls: 'qh' }, num, btn(t('del'), () => { x.questions.splice(x.questions.indexOf(q), 1); el.remove(); touch(); renum(); }, 'bad sm')),
+    // ЖИ-дің екінші моделі басқаша шешкен сұрақ: мұғалім қарап шыққанша белгі тұрады
+    const doubt = q.doubt && h('p', { cls: 'doubt' }, icon('search', 20), h('span', {}, t('doubt')), btn(t('doubtOk'), () => { delete q.doubt; doubt.remove(); el.classList.remove('unsure'); }, 'line sm'));
+    const el = h('section', { cls: 'panel q' + (q.doubt ? ' unsure' : '') }, h('div', { cls: 'qh' }, num, btn(t('del'), () => { x.questions.splice(x.questions.indexOf(q), 1); el.remove(); touch(); renum(); }, 'bad sm')), doubt,
       area('text', t('qText')), isTf(q) ? h('div', { cls: 'opts tf', role: 'group', 'aria-label': t('tfHint') }, q.options.map((o, i) => h('label', { cls: 'check' }, h('input', { type: 'radio', name: group, checked: q.correct === i, onchange: () => { q.correct = i; touch(); } }), icon(i ? 'close' : 'tick', 20), h('span', { cls: 'tf-word' }, o)))) :
       h('div', { cls: 'opts' }, q.options.map((o, i) => h('div', { cls: 'opt', style: `--c:${BALLS[i % 4]}` }, h('b', { 'aria-hidden': 'true' }, LETTERS[i]),
         h('input', { type: 'radio', name: group, checked: q.correct === i, 'aria-label': t('rightOne', i + 1), onchange: () => { q.correct = i; touch(); } }),
@@ -719,17 +698,11 @@ async function editPage(show, id) {
       btn(t('del'), () => { x.pairs.splice(x.pairs.indexOf(p), 1); el.remove(); touch(); }, 'bad sm'));
     return el;
   }
-  const aiT = h('input', { maxlength: 300, 'aria-label': t('topic'), placeholder: t('topic') });
-  const aiB = btn(t('aiAdd'), () => {
-    const topic = aiT.value.trim() || x.title.trim();
-    if (topic.length < 3) { toast(t('e_no_topic')); return aiT.focus(); }
-    busy(aiB, async () => {
-      const z = await generate({ topic, subject: x.subject, grade: x.grade, lang: x.lang, count: 5, avoid: x.questions.map(q => q.text).filter(Boolean) }, () => {});
-      for (const q of [...x.questions]) if (!q.text.trim() && !q.options.some(o => o.trim())) { qs.children[x.questions.indexOf(q)].remove(); x.questions.splice(x.questions.indexOf(q), 1); }
-      x.questions.push(...z.questions); const els = z.questions.map(qEl); qs.append(...els); renum(); touch();
-      toast(t('aiAdded', z.questions.length)); els[0] && els[0].scrollIntoView({ block: 'center' });
-    }, t('generating'));
-  }, 'line');
+  const more = user.ai && aiMore(x, made => {
+    for (const q of [...x.questions]) if (!q.text.trim() && !q.options.some(o => o.trim() && !isTf(q))) { qs.children[x.questions.indexOf(q)].remove(); x.questions.splice(x.questions.indexOf(q), 1); }
+    x.questions.push(...made); const els = made.map(qEl); qs.append(...els); renum(); touch();
+    toast(t('aiAdded', made.length)); els[0]?.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+  });
   const pub = h('input', { type: 'checkbox', checked: d.public, disabled: d.hidden, onchange: () => { d.public = pub.checked; touch(); } });
   const saveB = btn(t('save'), () => {
     const used = x.questions.filter(q => q.text.trim() || q.options.some(o => o.trim()));
@@ -738,6 +711,7 @@ async function editPage(show, id) {
     if (bad >= 0) { qs.children[bad].scrollIntoView({ block: 'center' }); return toast(t('badQ', bad + 1)); }
     busy(saveB, async () => {
       const r = await api('saveTest', { id: d.id, public: d.public, test: { ...x, questions: used } });
+      putTest(r.card, r.test);
       d.dirty = false; draft = null; toast(t('saved')); go('test/' + r.id);
     });
   });
@@ -750,7 +724,7 @@ async function editPage(show, id) {
     h('div', { cls: 'row', style: 'margin-top:16px' }, [['addQ', blankQ], ['addTf', () => blankTf(x.lang)]].map(([label, make]) => btn([icon('plus', 18), t(label)], () => {
       if (x.questions.length >= 300) return toast(t('e_too_big'));
       const q = make(); x.questions.push(q); const e = qEl(q); qs.append(e); renum(); touch(); e.querySelector('textarea').focus();
-    }, 'line'))), user.ai && h('div', { cls: 'aiadd' }, aiT, aiB),
+    }, 'line'))), more,
     h('h2', { cls: 'sect' }, t('pairsT')), h('p', { cls: 'hint' }, t('pairsH')), ps,
     h('div', { style: 'margin-top:14px' }, btn(t('addP'), () => { const p = { left: '', right: '' }; x.pairs.push(p); const e = pEl(p); ps.append(e); touch(); e.querySelector('input').focus(); }, 'line'))),
   h('div', { cls: 'bar' }, h('div', { cls: 'wrap row', }, h('label', { cls: 'check' }, pub, t(d.hidden ? 'isHid' : 'makePub')), beads, saveB)));
@@ -768,13 +742,14 @@ function face(u, cls = '') {
   return h('b', { cls: 'face ' + cls + (i >= 0 ? ' pic' : ''), 'aria-hidden': 'true', style: `background:${PAPER[k]};color:${INK[k]}` }, i >= 0 ? avaImg(u.avatar) : [...u.name][0] || '?');
 }
 async function avatarsPage(show) {
-  keepUser((await api('me')).user);
+  await have('mine');
   let pick = 'all';
   const has = a => !a[2] || user.owned.includes(a[0]);
   const kinds = { all: () => true, mine: has, near: a => !has(a) && a[2] <= user.coins };
   const top = h('section', { cls: 'closet print' }), grid = h('div', { cls: 'avas' }), count = h('span', { cls: 'counter', 'aria-live': 'polite' });
   const tabs = h('div', { cls: 'switch words', role: 'group', 'aria-label': t('filterA') }, Object.keys(kinds).map(k => h('button', { type: 'button', 'data-k': k, onclick: () => { pick = k; draw(); } }, t('a_' + k))));
-  const done = r => { keepUser(r.user); drawTop(); draw(); };
+  const done = r => { change(() => keepUser(r.user)); drawTop(); draw(); };
+  show.refresh = () => draw();
   async function wear(id, b) {
     b.disabled = true;
     try { done(await api('setAvatar', { id })); toast(t('avaSet'), true); popPaper(top.querySelector('.face')); grid.querySelector(`[data-id="${id}"]`)?.focus({ preventScroll: true }); }
@@ -842,7 +817,10 @@ function addDialog(done) {
   document.body.append(d); d.showModal(); ni.focus();
 }
 async function adminPage(show) {
-  let data = await api('adminUsers'), pick = 'all';
+  let data = await have('admin'), pick = 'all';
+  if (!data) throw fail('forbidden');
+  const again = async () => { data = await api('adminUsers'); change(() => { db.admin = data; }); };
+  show.refresh = () => { if (db.admin) { data = db.admin; draw(); } };
   const find = h('input', { type: 'search', placeholder: t('findUser'), 'aria-label': t('findUser') });
   const count = h('span', { cls: 'counter', 'aria-live': 'polite' }), list = h('div', { cls: 'people' }), sums = h('div', { cls: 'sums' });
   const kinds = { all: () => true, ai: u => u.ai, noai: u => !u.ai, blocked: u => u.blocked };
@@ -852,8 +830,8 @@ async function adminPage(show) {
   async function set(u, field, value, control) {
     control.disabled = true;
     try {
-      await api('adminSet', { id: u.id, field, value }); u[field] = value;
-      if (field === 'admin') data = await api('adminUsers');
+      await api('adminSet', { id: u.id, field, value }); change(() => { u[field] = value; });
+      if (field === 'admin') await again();
       toast(t('changedU', u.name)); draw();
       list.querySelector(`[data-id="${u.id}"] .${field === 'ai' ? 'flip' : 'dots'}`)?.focus({ preventScroll: true });
     } catch (e) { if (!e.code) console.error(e); toast(errText(e)); control.disabled = false; if (control.type === 'checkbox') control.checked = !value; }
@@ -896,20 +874,14 @@ async function adminPage(show) {
   draw();
   document.title = t('admin') + ' | Ойна';
   await show(h('div', { cls: 'wrap page admin' }, h('div', { cls: 'head' }, h('h1', {}, t('admin')),
-    btn([icon('plus'), t('addUser')], () => addDialog(async () => { data = await api('adminUsers'); draw(); }))),
+    btn([icon('plus'), t('addUser')], () => addDialog(async () => { await again(); draw(); }))),
     sums, h('div', { cls: 'cat-head' }, h('h2', {}, t('usersT'), count), h('div', { cls: 'filters' }, h('div', { cls: 'search' }, icon('search', 20), find), tabs)),
     h('p', { cls: 'hint local' }, t('aiAdults')), list));
 }
 
 route();
-if (token) api('me', {}, true).then(r => {
-  const had = user; keepUser(r.user);
-  const changed = !had || had.ai !== user.ai || had.admin !== user.admin;
-  drawTop(); onUser?.();
-  if (changed && ['#/new', '#/admin'].includes(location.hash)) route();
-}).catch(e => {
-  if (e.code !== 'auth') return;
-  // Мерзімі біткен кіру ашық беттерді (соның ішінде эфирді) жаппайды
-  signOut();
-  if (PRIVATE.includes(location.hash.slice(2).split('/')[0])) { afterLogin = location.hash.slice(2); go('login'); }
-});
+/* Бет толық жаңарғанда бәрі бір сұраныспен қайта алынады. Эфирде тек аккаунт тексеріледі: сынып бір мезгілде кірсе де, сервер бос болады */
+if (token) {
+  if (location.hash.startsWith('#/live')) api('me', {}, true).then(r => { keepUser(r.user); drawTop(); onUser?.(); }).catch(e => { if (e.code === 'auth') expired(); });
+  else load().catch(() => {});
+}

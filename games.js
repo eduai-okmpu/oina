@@ -109,13 +109,15 @@ async function playPage(show,id,mode,resume){
     if(!user)return;
     try{
       const r=await api('putSave',{test:id,mode,score,version:card.updated,title:card.title,...more});
+      putSaved(card,mode,{best:r.best,last:score,games:r.games});
+      if(r.history)putPast({game:r.history,snap:sample(id)?id:id+'@'+card.updated,title:card.title,mode:'quiz',score,right:more.right,total:more.answers.split(',').length,answers:more.answers});
       best.textContent=(r.record?t('record')+' · ':'')+(mode==='race'?t('saved'):t('best',r.best));
       if(r.history)actions.append(link([icon('history',18),t('history')],'history/'+r.history,'line'));
       if(r.balance!==undefined){
         keepUser({coins:r.balance});
         best.after(h('a',{cls:'won',href:'#/avatars'},coin(),h('strong',{},r.coins?'+'+r.coins:t('coinFull')),h('span',{},t('balance',r.balance))));
       }
-    }catch(e){best.textContent=errText(e);}
+    }catch(e){best.textContent=errText(e);if(e.code==='changed')staleTest(id);}
   };
   g.end=finishScreen;
   function pause(exiting=false){
@@ -138,8 +140,9 @@ async function playPage(show,id,mode,resume){
         dialog.oncancel=e=>e.preventDefault();dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
         try{
           await api('putSave',{test:id,mode,state:{...snap,v:card.updated}});
+          putSaved(card,mode,{state:{...snap,v:card.updated}});
           if(!life.signal.aborted){toast(t('saved'));go('saves');}
-        }catch(e){warning.textContent=errText(e);}
+        }catch(e){warning.textContent=errText(e);if(e.code==='changed')staleTest(id);}
         finally{dialog.oncancel=null;dialog.querySelectorAll('button').forEach(b=>b.disabled=false);}
       }),'line');
       dialog.append(save,h('p',{cls:'err',role:'alert'}));
